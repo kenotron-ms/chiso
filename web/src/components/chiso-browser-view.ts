@@ -8,7 +8,7 @@ import '../ui/button.js';
 import { type ChisoUISelect } from '../ui/select.js';
 import '../ui/select.js';
 
-interface ViewTab { canClick?:boolean; id:string; hostId:string; url:string; title:string }
+interface ViewTab { canPointer?:boolean; canClick?:boolean; id:string; hostId:string; url:string; title:string }
 
 interface FrameViewport { cssWidth:number; cssHeight:number }
 
@@ -271,12 +271,13 @@ export class ChisoBrowserView extends LitElement {
     this.sendInput('cancel');
   };
 
-  private get macTab() { return this.tabs.find(t => t.id === this.selected)?.hostId === 'local-mac'; }
+  private get currentTab() { return this.tabs.find(t => t.id === this.selected); }
+  private get clickOnly() { return this.currentTab?.hostId === 'local-mac' && !this.currentTab.canPointer; }
 
   private framePoint(event:MouseEvent) {
     const canvas = event.currentTarget as HTMLCanvasElement;
     // Wait for a frame from the requested viewport before admitting a gesture.
-    if (!this.paintedViewport || (!this.macTab && (this.paintedViewport.cssWidth !== this.requestedWidth || this.paintedViewport.cssHeight !== this.requestedHeight))) return;
+    if (!this.paintedViewport || (this.currentTab?.hostId !== 'local-mac' && (this.paintedViewport.cssWidth !== this.requestedWidth || this.paintedViewport.cssHeight !== this.requestedHeight))) return;
     const box = canvas.getBoundingClientRect();
     const scale = Math.min(box.width / canvas.width, box.height / canvas.height);
     if (!scale) return;
@@ -313,10 +314,10 @@ export class ChisoBrowserView extends LitElement {
           keyboard.style.top = (event.clientY - box.top) + 'px';
           keyboard.focus({preventScroll:true});
         }
-        if (!this.macTab) this.sendInput('down', {x,y});
+        if (!this.clickOnly) this.sendInput('down', {x,y});
         break;
       case 'pointermove':
-        if (this.macTab || (!inside && !active)) return;
+        if (this.clickOnly || (!inside && !active)) return;
         if (active && !(event.buttons & 1)) { this.cancelPointer(); return; }
         // Keep selecting to the nearest edge while dragging through a letterbox.
         this.sendInput('move', {x:Math.max(0,Math.min(1-Number.EPSILON,x)), y:Math.max(0,Math.min(1-Number.EPSILON,y))});
@@ -324,7 +325,7 @@ export class ChisoBrowserView extends LitElement {
       case 'pointerup':
         if (!active) return;
         this.clearPointer();
-        if (inside) this.sendInput(this.macTab ? 'click' : 'up', {x,y});
+        if (inside) this.sendInput(this.clickOnly ? 'click' : 'up', {x,y});
         else this.sendInput('cancel');
         break;
     }
@@ -332,7 +333,7 @@ export class ChisoBrowserView extends LitElement {
   }
 
   private wheel(event:WheelEvent) {
-    if (!this.hasControl || this.macTab) return;
+    if (!this.hasControl || this.clickOnly) return;
     const point = this.framePoint(event);
     if (!point?.inside) return;
     event.preventDefault();

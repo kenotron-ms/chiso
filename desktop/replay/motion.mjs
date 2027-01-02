@@ -6,9 +6,14 @@ export function documentHTML(marker) {
     canvas{position:fixed;top:0;left:0;width:100vw;height:10vh;image-rendering:pixelated}
     textarea{position:absolute;top:12vh}
     button{position:absolute;top:24vh;left:18vw;width:160px;height:64px}
+    #phrase{position:absolute;top:56vh;left:20px;font:20px monospace;white-space:pre}
+    #scroller{position:absolute;top:66vh;left:24px;width:220px;height:90px;overflow:auto}
+    #scrollBody{height:700px;background:#ffd37a}
   </style>
   <canvas width="288" height="16"></canvas><textarea id="draft"></textarea>
   <button id="mark">Mark this target</button>
+  <span id="phrase">Select these exact words</span>
+  <div id="scroller"><div id="scrollBody">Scroll here</div></div>
   <script>
     document.documentElement.dataset.load=${JSON.stringify(marker)};
     const ctx=document.querySelector('canvas').getContext('2d');
@@ -32,10 +37,16 @@ export function documentHTML(marker) {
     };
     paint(0);
     requestAnimationFrame(frame);
-    for(const type of ['mousedown','mouseup','click']) {
-      document.addEventListener(type, e => motion.events.push({
-        type, target:e.target.id, x:e.clientX, y:e.clientY, trusted:e.isTrusted, detail:e.detail
-      }),true);
+    for(const type of ['mousemove','mousedown','mouseup','click','wheel','scroll']) {
+      document.addEventListener(type, e => {
+        const row = {
+        type, target:e.target.id, x:e.clientX, y:e.clientY, trusted:e.isTrusted, detail:e.detail,
+          buttons:e.buttons, dy:e.deltaY, mode:e.deltaMode, scroll:scroller.scrollTop,
+          selection:getSelection().toString(), seq:motion.events.length
+        };
+        motion.events.push(row);
+        fetch('/event', {method:'POST',body:JSON.stringify(row)});
+      },{capture:true,passive:true});
     }
   </script>`;
 }

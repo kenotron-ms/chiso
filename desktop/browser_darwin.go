@@ -4,7 +4,7 @@ package main
 
 /*
 #cgo CFLAGS: -x objective-c
-#cgo LDFLAGS: -framework Cocoa -framework WebKit -framework QuartzCore
+#cgo LDFLAGS: -framework Cocoa -framework WebKit -framework QuartzCore -framework CoreGraphics
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
 #import <QuartzCore/QuartzCore.h>
@@ -107,6 +107,9 @@ static void browserSnapshot(void* pointer, uint64_t requestID) {
 @public
     BOOL captureOnly;
     BOOL viewerControlled;
+    BOOL viewerButtonDown;
+    uint64_t viewerGeneration;
+    NSInteger viewerEventNumber;
     NSArray* appRegions;
     NSString* appLayerKey;
     ChisoBrowserShadowView* appShadows;
@@ -131,18 +134,60 @@ static void browserSnapshot(void* pointer, uint64_t requestID) {
     // viewer owns the tab. Toolbar exclusions and points outside still pass.
     return viewerControlled && hit ? appShadows : hit;
 }
-- (BOOL)clickAtX:(double)x y:(double)y {
+- (void)sendViewerMouse:(NSEventType)type at:(NSPoint)location {
+    BOOL pressed = type == NSEventTypeLeftMouseDown || type == NSEventTypeLeftMouseDragged;
+    NSEvent* event = [NSEvent mouseEventWithType:type location:location modifierFlags:0
+        timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:self.window.windowNumber context:nil
+        eventNumber:++viewerEventNumber clickCount:(type == NSEventTypeMouseMoved ? 0 : 1) pressure:(pressed ? 1 : 0)];
+    switch (type) {
+        case NSEventTypeLeftMouseDown: [super mouseDown:event]; break;
+        case NSEventTypeLeftMouseDragged: [super mouseDragged:event]; break;
+        case NSEventTypeLeftMouseUp: [super mouseUp:event]; break;
+        case NSEventTypeMouseMoved: [super mouseMoved:event]; break;
+        default: break;
+    }
+}
+- (void)cancelViewerPointer {
+    if (!viewerButtonDown) return;
+    viewerButtonDown = NO;
+    NSPoint outside = [self convertPoint:NSMakePoint(-1, -1) toView:nil];
+    [self sendViewerMouse:NSEventTypeLeftMouseUp at:outside];
+}
+- (BOOL)viewerInput:(NSString*)action x:(double)x y:(double)y dx:(double)dx dy:(double)dy {
+    if ([action isEqualToString:@"cancel"]) {
+        [self cancelViewerPointer];
+        return YES;
+    }
     if (!viewerControlled || !self.window || NSIsEmptyRect(self.bounds)) return NO;
-    NSPoint point = NSMakePoint(x * NSWidth(self.bounds), (self.isFlipped ? y : 1-y) * NSHeight(self.bounds));
+    CGFloat width = NSWidth(self.bounds), height = NSHeight(self.bounds);
+    NSPoint point = NSMakePoint(x * width, (self.isFlipped ? y : 1-y) * height);
     NSPoint location = [self convertPoint:point toView:nil];
-    NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
-    NSEvent* down = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDown location:location modifierFlags:0
-        timestamp:now windowNumber:self.window.windowNumber context:nil eventNumber:1 clickCount:1 pressure:1];
-    NSEvent* up = [NSEvent mouseEventWithType:NSEventTypeLeftMouseUp location:location modifierFlags:0
-        timestamp:now windowNumber:self.window.windowNumber context:nil eventNumber:2 clickCount:1 pressure:0];
-    if (!down || !up) return NO;
-    [super mouseDown:down];
-    [super mouseUp:up];
+    BOOL click = [action isEqualToString:@"click"];
+    if (click || [action isEqualToString:@"down"]) {
+        if (viewerButtonDown) return YES;
+        viewerButtonDown = YES;
+        [self sendViewerMouse:NSEventTypeLeftMouseDown at:location];
+        if (!click) return YES;
+    }
+    if (click || [action isEqualToString:@"up"]) {
+        if (viewerButtonDown) {
+            viewerButtonDown = NO;
+            [self sendViewerMouse:NSEventTypeLeftMouseUp at:location];
+        }
+    } else if ([action isEqualToString:@"move"]) {
+        [self sendViewerMouse:(viewerButtonDown ? NSEventTypeLeftMouseDragged : NSEventTypeMouseMoved) at:location];
+    } else if ([action isEqualToString:@"wheel"]) {
+        // A windowless CGEvent becomes an NSEvent in flipped screen coordinates.
+        // Encode the desired window-relative point for WebKit's locationInWindow.
+        CGEventRef wheel = CGEventCreateScrollWheelEvent2(NULL, kCGScrollEventUnitPixel, 2,
+            lround(fmax(-32767, fmin(32767, -dy * height))),
+            lround(fmax(-32767, fmin(32767, -dx * width))), 0);
+        if (!wheel) return NO;
+        CGEventSetLocation(wheel, CGPointMake(location.x, NSMaxY(NSScreen.screens.firstObject.frame) - location.y));
+        CGEventSetIntegerValueField(wheel, kCGScrollWheelEventIsContinuous, 1);
+        [super scrollWheel:[NSEvent eventWithCGEvent:wheel]];
+        CFRelease(wheel);
+    }
     return YES;
 }
 - (void)dealloc {
@@ -249,12 +294,16 @@ static void browserRemove(void* pointer) {
     [browser release];
 }
 
-static bool browserPrimaryClick(void* pointer, double x, double y) {
-    return [(ChisoUtilityBrowser*)pointer clickAtX:x y:y];
+static bool browserViewerInput(void* pointer, const char* action, double x, double y, double dx, double dy) {
+    return [(ChisoUtilityBrowser*)pointer viewerInput:[NSString stringWithUTF8String:action] x:x y:y dx:dx dy:dy];
 }
 
-static void browserShow(void* pointer, bool show, bool capturing, bool controlled) {
+static void browserShow(void* pointer, bool show, bool capturing, bool controlled, uint64_t generation) {
     ChisoUtilityBrowser* browser = (ChisoUtilityBrowser*)pointer;
+    if (browser->viewerGeneration != generation) {
+        [browser cancelViewerPointer];
+        browser->viewerGeneration = generation;
+    }
     if (controlled && !browser->viewerControlled) {
         NSResponder* responder = browser.window.firstResponder;
         if ([responder isKindOfClass:[NSView class]] && [(NSView*)responder isDescendantOf:browser])
@@ -383,9 +432,13 @@ func (c *Companion) browserScreenshot(id string) (string, error) {
 	}
 }
 
-func (tab *browserTab) primaryClick(x, y float64) bool {
+func (tab *browserTab) viewerInput(action string, x, y, dx, dy float64) bool {
 	var sent bool
-	application.InvokeSync(func() { sent = bool(C.browserPrimaryClick(tab.view, C.double(x), C.double(y))) })
+	name := C.CString(action)
+	defer C.free(unsafe.Pointer(name))
+	application.InvokeSync(func() {
+		sent = bool(C.browserViewerInput(tab.view, name, C.double(x), C.double(y), C.double(dx), C.double(dy)))
+	})
 	return sent
 }
 
@@ -458,7 +511,7 @@ func (c *Companion) browserLayout() {
 		defer C.free(unsafe.Pointer(geometry))
 		for _, tab := range tabs {
 			show := visible && tab.started && tab.id == active && rect.Width > 0 && rect.Height > 0
-			C.browserShow(tab.view, C.bool(show), C.bool(tab.captures > 0), C.bool(tab.control.Controller != 0))
+			C.browserShow(tab.view, C.bool(show), C.bool(tab.captures > 0), C.bool(tab.control.Controller != 0), C.uint64_t(tab.control.Generation))
 			if rect.Width > 0 && rect.Height > 0 {
 				C.browserFrame(tab.view, window.NativeWindow(), C.double(rect.X), C.double(rect.Y), C.double(rect.Width), C.double(rect.Height))
 				if show {
@@ -555,6 +608,7 @@ func (c *Companion) browserAction(id string, action string, address string) erro
 }
 
 type browserTabState struct {
+	CanPointer   bool                 `json:"canPointer"`
 	CanClick     bool                 `json:"canClick"`
 	Control      browserViewerControl `json:"control"`
 	ID           string               `json:"id"`
@@ -576,7 +630,7 @@ func (c *Companion) browserState() (string, []browserTabState) {
 	application.InvokeSync(func() {
 		for _, tab := range tabs {
 			urlValue, titleValue := C.browserURL(tab.view), C.browserTitle(tab.view)
-			states = append(states, browserTabState{CanClick: true, Control: tab.control, ID: tab.id, URL: C.GoString(urlValue), Title: C.GoString(titleValue), CanGoBack: bool(C.browserCanGoBack(tab.view)), CanGoForward: bool(C.browserCanGoForward(tab.view))})
+			states = append(states, browserTabState{CanClick: true, CanPointer: true, Control: tab.control, ID: tab.id, URL: C.GoString(urlValue), Title: C.GoString(titleValue), CanGoBack: bool(C.browserCanGoBack(tab.view)), CanGoForward: bool(C.browserCanGoForward(tab.view))})
 			C.free(unsafe.Pointer(urlValue))
 			C.free(unsafe.Pointer(titleValue))
 		}

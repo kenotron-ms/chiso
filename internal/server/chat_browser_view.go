@@ -347,7 +347,9 @@ func (cast *tabCast) readViewer(ctx context.Context, conn *websocket.Conn, viewe
 				if json.Unmarshal(msg, &input) != nil {
 					return
 				}
-				if input.Type != "click" {
+				switch input.Type {
+				case "click", "down", "move", "up", "wheel", "cancel":
+				default:
 					continue
 				}
 				action = input.Type

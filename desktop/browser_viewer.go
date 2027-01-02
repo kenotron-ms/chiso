@@ -27,6 +27,7 @@ func (c *Companion) handleBrowserViewer(w http.ResponseWriter, r *http.Request) 
 		SessionID, ID, Lease, Action string
 		Viewer, Generation           uint64
 		X, Y                         *float64
+		DeltaX, DeltaY               float64
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048)).Decode(&cmd) != nil ||
 		cmd.Viewer == 0 || cmd.SessionID == "" || !strings.HasPrefix(cmd.ID, cmd.SessionID+":") {
@@ -49,13 +50,20 @@ func (c *Companion) handleBrowserViewer(w http.ResponseWriter, r *http.Request) 
 		if state.Controller == cmd.Viewer {
 			state.set(0, false)
 		}
-	case "click":
-		if state.Controller == cmd.Viewer && state.Generation == cmd.Generation && cmd.X != nil && cmd.Y != nil &&
-			*cmd.X >= 0 && *cmd.X < 1 && *cmd.Y >= 0 && *cmd.Y < 1 {
-			if !tab.primaryClick(*cmd.X, *cmd.Y) {
-				http.Error(w, "Click unavailable", 409)
-				return
+	case "click", "down", "move", "up", "wheel", "cancel":
+		if state.Controller != cmd.Viewer || state.Generation != cmd.Generation {
+			break
+		}
+		var x, y float64
+		if cmd.Action != "cancel" {
+			if cmd.X == nil || cmd.Y == nil || *cmd.X < 0 || *cmd.X >= 1 || *cmd.Y < 0 || *cmd.Y >= 1 {
+				break
 			}
+			x, y = *cmd.X, *cmd.Y
+		}
+		if !tab.viewerInput(cmd.Action, x, y, cmd.DeltaX, cmd.DeltaY) {
+			http.Error(w, "Pointer unavailable", 409)
+			return
 		}
 	default:
 		http.Error(w, "Unknown viewer action", 400)

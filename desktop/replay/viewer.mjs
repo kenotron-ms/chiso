@@ -21,7 +21,25 @@ const files = await readdir(runtime, {recursive:true});
 const server = JSON.parse(await readFile(path.join(runtime,files.find(p => p.endsWith('/server.url')))));
 assert.ok([base,'http://localhost:8341'].includes(server.url));
 let loads = 0;
+report.inputEvents=[];
+async function waitEvent(after, predicate) {
+  for (let i=0;i<100;i++) {
+    const event=report.inputEvents.find(e=>e.seq>=after && predicate(e));
+    if(event) return event;
+    await delay(40);
+  }
+  throw Error('Missing source event after '+after+': '+predicate);
+}
+const nextSeq=()=>1+Math.max(-1,...report.inputEvents.map(e=>e.seq));
 const source = createServer((req,res) => {
+  if (req.url === '/event' && req.method==='POST') {
+    let body='';
+    req.setEncoding('utf8').on('data',chunk=>body+=chunk).on('end',()=>{
+      report.inputEvents.push(JSON.parse(body));
+      res.writeHead(204).end();
+    });
+    return;
+  }
   if (req.url === '/foreground') {
     res.writeHead(200,{'content-type':'text/html','cache-control':'no-store'});
     return res.end(`<!doctype html><title>Foreground typing</title>
@@ -189,44 +207,96 @@ try {
     }
     const {value:target}=await mcp('evaluate',{id:report.target,script:`
       const r=document.querySelector('#mark').getBoundingClientRect();
-      return {x:r.x+r.width/2,y:r.y+r.height/2,w:innerWidth,h:innerHeight};`});
+      const phrase=document.querySelector('#phrase').getBoundingClientRect();
+      const scroll=document.querySelector('#scroller').getBoundingClientRect();
+      const pt=(x,y)=>({x:x/innerWidth,y:y/innerHeight});
+      return {x:r.x+r.width/2,y:r.y+r.height/2,w:innerWidth,h:innerHeight,
+        start:pt(phrase.left+1,phrase.top+phrase.height/2),end:pt(phrase.right-1,phrase.top+phrase.height/2),
+        scroll:pt(scroll.left+60,scroll.top+40)};`});
     report.expected=target;
     const fraction={x:target.x/target.w,y:target.y/target.h};
-    async function clickTarget(p) {
-      const xy=await p.locator('chiso-browser-view canvas').evaluate((el,pt)=>{
+    async function viewerPoint(p,fraction) {
+      return p.locator('chiso-browser-view canvas').evaluate((el,pt)=>{
         const r=el.getBoundingClientRect(),scale=Math.min(r.width/el.width,r.height/el.height);
         return {x:r.x+r.width/2+(pt.x-.5)*el.width*scale,y:r.y+r.height/2+(pt.y-.5)*el.height*scale};
       },fraction);
-      await p.mouse.click(xy.x,xy.y);
     }
     const generation=p=>p.locator('chiso-browser-view').evaluate(el=>el.control.generation);
     const lateClick=(p,g)=>p.locator('chiso-browser-view').evaluate((el,msg)=>el.socket.send(JSON.stringify(msg)),
       {type:'click',generation:g,...fraction});
-    await withSharedContext({owner:run+'-phone'}, async({context:phoneContext})=>{
+    await withSharedContext({owner:run+'-phone',contextOptions:{hasTouch:true}}, async({context:phoneContext})=>{
       const phone=await phoneContext.newPage();
       await openPane(phone,390,844);
       await sample(phone,'phone red',[190,48,72]);
       await control(desktop,'Take control');
       report.desktopControl=[await toolbar(desktop,'Viewer 1','Release'),await toolbar(phone,'Viewer 1','Take control')];
       const first=await generation(desktop);
-      await clickTarget(desktop);
-      await sample(desktop,'trusted click green',[40,124,80]);
+      const start=await viewerPoint(desktop,target.start),end=await viewerPoint(desktop,target.end);
+      const scroll=await viewerPoint(desktop,target.scroll);
+      await desktop.mouse.move(start.x,start.y);
+      await desktop.mouse.down();
+      await desktop.mouse.move(end.x,end.y,{steps:8});
+      await desktop.mouse.up();
+      report.selection=await waitEvent(0,e=>e.type==='mouseup' && e.target==='phrase');
+      await desktop.mouse.move(scroll.x,scroll.y);
+      await desktop.mouse.wheel(0,96);
+      report.wheel=await waitEvent(0,e=>e.type==='wheel');
+      await waitEvent(report.wheel.seq,e=>e.type==='scroll' && e.scroll>0);
+      await delay(350);
+      report.settledOffset=report.inputEvents.filter(e=>e.type==='scroll').at(-1).scroll;
       report.focusDuring=await foregroundState();
       await helper('type','b');
       await delay(300);
       report.focusAfterKey=await foregroundState();
       assert.equal(report.focusAfterKey.value,'ab');
       await desktop.screenshot({path:path.join(out,'desktop.png')});
+      const button=await viewerPoint(desktop,fraction);
+      await desktop.mouse.move(button.x,button.y);
+      let seq=nextSeq();
+      await desktop.mouse.down();
+      await desktop.mouse.move(button.x+8,button.y,{steps:2});
+      report.interruptedDrag=await waitEvent(seq,e=>e.type==='mousemove' && e.target==='mark' && e.x>target.x+3);
       await control(phone,'Take control');
       const second=await generation(phone);
       report.phoneControl=[await toolbar(desktop,'Viewer 2','Take control'),await toolbar(phone,'Viewer 2','Release')];
+      report.takeoverUp=await waitEvent(report.interruptedDrag.seq+1,e=>e.type==='mouseup');
+      await desktop.mouse.up();
+      seq=nextSeq();
       await lateClick(desktop,first);
-      await control(phone,'Release');
+      await delay(200);
+      assert.equal(nextSeq(),seq);
+      let phoneButton=await viewerPoint(phone,fraction);
+      await phone.mouse.move(phoneButton.x-5,phoneButton.y);
+      report.successorMove=await waitEvent(seq,e=>e.type==='mousemove' && e.target==='mark');
+      seq=nextSeq();
+      await phone.touchscreen.tap(phoneButton.x,phoneButton.y);
+      report.successorClick=await waitEvent(seq,e=>e.type==='click' && e.target==='mark');
+      await sample(desktop,'phone tap green',[40,124,80]);
+      // Releasing with a button held must end the gesture before the next owner.
+      const pressMark=async()=>{
+        const seq=nextSeq();
+        await phone.mouse.move(phoneButton.x,phoneButton.y);
+        await phone.mouse.down();
+        return waitEvent(seq,e=>e.type==='mousedown' && e.target==='mark');
+      };
+      const cancelDown=await pressMark();
+      await phone.locator('chiso-browser-view').evaluate(view=>view.renderRoot.querySelector('canvas').releasePointerCapture(view.activePointer));
+      await phone.mouse.move(phoneButton.x+1,phoneButton.y);
+      report.captureLostUp=await waitEvent(cancelDown.seq+1,e=>e.type==='mouseup');
+      await phone.mouse.up();
+      const releaseDown=await pressMark();
+      await bar(phone).getByRole('button',{name:'Release',exact:true}).press('Enter');
+      report.releasedUp=await waitEvent(releaseDown.seq+1,e=>e.type==='mouseup');
+      await phone.mouse.up();
       report.released=[await toolbar(desktop,'No controller','Take control'),await toolbar(phone,'No controller','Take control')];
       report.sourceEvents=(await mcp('evaluate',{id:report.target,script:'return motion.events'})).value;
-      assert.deepEqual(report.sourceEvents.map(e=>e.type),['mousedown','mouseup','click']);
-      assert.ok(report.sourceEvents.every(e=>e.trusted && e.target==='mark' &&
-        Math.abs(e.x-target.x)<=3 && Math.abs(e.y-target.y)<=3 && e.detail===1));
+      const clicks=report.sourceEvents.filter(e=>e.type==='click' && e.target==='mark');
+      assert.equal(clicks.length,1);
+      assert.ok(report.successorMove.trusted && report.successorMove.buttons===0);
+      assert.ok(report.successorClick.trusted && Math.abs(report.successorClick.x-target.x)<3 && Math.abs(report.successorClick.y-target.y)<3);
+      assert.equal(report.selection.selection,'Select these exact words');
+      assert.ok(report.selection.trusted && report.takeoverUp.trusted);
+      assert.ok(report.wheel.trusted && report.wheel.target==='scrollBody' && report.wheel.dy>0);
       await helper('press','Close utility pane');
       for(let i=0;i<50 && (await nativeProbe({action:'tabs'})).visible;i++) await delay(100);
       report.closedBefore=await nativeProbe({action:'tabs'});
@@ -266,6 +336,15 @@ try {
       await paint('#4468bc');
       await sample(phone,'remaining phone blue',[68,104,188]);
       await phone.screenshot({path:path.join(out,'phone.png')});
+      const {value:mark}=await mcp('evaluate',{id:report.target,script:`
+        const r=document.querySelector('#mark').getBoundingClientRect();
+        return {x:(r.x+r.width/2)/innerWidth,y:(r.y+r.height/2)/innerHeight}`});
+      phoneButton=await viewerPoint(phone,mark);
+      await control(phone,'Take control');
+      await toolbar(phone,'Viewer 2','Release');
+      const disconnectDown=await pressMark();
+      await phone.close();
+      report.disconnectUp=await waitEvent(disconnectDown.seq+1,e=>e.type==='mouseup');
     });
   });
   await delay(500);
@@ -286,7 +365,8 @@ try {
   assert.equal(report.reattached.visible,false);
   report.focusAfterReattach=await foregroundState();
   report.eventsAfterReattach=(await mcp('evaluate',{id:report.target,script:'return motion.events'})).value;
-  assert.deepEqual(report.eventsAfterReattach,report.sourceEvents);
+  assert.deepEqual(report.eventsAfterReattach.filter(e=>e.type==='click' && e.target==='mark'),
+    report.sourceEvents.filter(e=>e.type==='click' && e.target==='mark'));
   assert.ok([...report.desktopControl,...report.phoneControl,...report.localControl,...report.released].every(s=>s.overflow===0));
   assert.equal(loads,1);
   const log=await readFile(path.join(out,'dev-local.log'),'utf8');

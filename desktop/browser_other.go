@@ -10,7 +10,7 @@ type browserTab struct {
 	control  browserViewerControl
 }
 
-func (*browserTab) primaryClick(float64, float64) bool { return false }
+func (*browserTab) viewerInput(string, float64, float64, float64, float64) bool { return false }
 
 type browserTabState struct {
 	ID           string `json:"id"`
