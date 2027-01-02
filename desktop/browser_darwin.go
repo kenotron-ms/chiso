@@ -103,6 +103,10 @@ static void browserSnapshot(void* pointer, uint64_t requestID) {
 - (NSView*)hitTest:(NSPoint)point { return nil; }
 - (BOOL)isOpaque { return NO; }
 @end
+// Reserve an off-display screen coordinate for the release of an interrupted
+// viewer gesture. Screen coordinates are shared by the view and its subframes.
+static const NSInteger viewerCancelScreenX = -1048576;
+
 @interface ChisoUtilityBrowser : WKWebView {
 @public
     BOOL captureOnly;
@@ -155,7 +159,7 @@ static void browserSnapshot(void* pointer, uint64_t requestID) {
 - (void)cancelViewerPointer {
     if (!viewerButtonDown) return;
     viewerButtonDown = NO;
-    NSPoint outside = [self convertPoint:NSMakePoint(-1, -1) toView:nil];
+    NSPoint outside = [self.window convertPointFromScreen:NSMakePoint(viewerCancelScreenX, -1)];
     [self sendViewerMouse:NSEventTypeLeftMouseUp at:outside];
 }
 - (BOOL)viewerInput:(NSString*)action x:(double)x y:(double)y dx:(double)dx dy:(double)dy {
@@ -277,6 +281,20 @@ static void* browserCreate(void* windowPtr, const char* address) {
     NSWindow* window = (NSWindow*)windowPtr;
     if (window == nil || window.contentView == nil) return NULL;
     WKWebViewConfiguration* configuration = [[WKWebViewConfiguration alloc] init];
+    // WebKit can turn an outside mouse-up into a click on a common ancestor.
+    // Let the up finish the gesture, then consume only its marked click before
+    // page listeners and default activation. Ordinary releases use real points.
+    NSString* guardSource = [NSString stringWithFormat:
+        @"window.addEventListener('click', event => {"
+         "  if (event.isTrusted && event.screenX === %ld) {"
+         "    event.preventDefault(); event.stopImmediatePropagation();"
+         "  }"
+         "}, true);", (long)viewerCancelScreenX];
+    WKUserScript* guard = [[WKUserScript alloc] initWithSource:guardSource
+        injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:NO
+        inContentWorld:browserAutomationWorld()];
+    [configuration.userContentController addUserScript:guard];
+    [guard release];
     configuration.websiteDataStore = [WKWebsiteDataStore defaultDataStore];
     ChisoUtilityBrowser* browser = [[ChisoUtilityBrowser alloc] initWithFrame:window.contentView.bounds configuration:configuration];
     [configuration release];

@@ -222,8 +222,8 @@ try {
       },fraction);
     }
     const generation=p=>p.locator('chiso-browser-view').evaluate(el=>el.control.generation);
-    const lateClick=(p,g)=>p.locator('chiso-browser-view').evaluate((el,msg)=>el.socket.send(JSON.stringify(msg)),
-      {type:'click',generation:g,...fraction});
+    const lateInput=(p,g,type='click')=>p.locator('chiso-browser-view').evaluate((el,msg)=>el.socket.send(JSON.stringify(msg)),
+      {type,generation:g,...fraction});
     await withSharedContext({owner:run+'-phone',contextOptions:{hasTouch:true}}, async({context:phoneContext})=>{
       const phone=await phoneContext.newPage();
       await openPane(phone,390,844);
@@ -231,13 +231,7 @@ try {
       await control(desktop,'Take control');
       report.desktopControl=[await toolbar(desktop,'Viewer 1','Release'),await toolbar(phone,'Viewer 1','Take control')];
       const first=await generation(desktop);
-      const start=await viewerPoint(desktop,target.start),end=await viewerPoint(desktop,target.end);
       const scroll=await viewerPoint(desktop,target.scroll);
-      await desktop.mouse.move(start.x,start.y);
-      await desktop.mouse.down();
-      await desktop.mouse.move(end.x,end.y,{steps:8});
-      await desktop.mouse.up();
-      report.selection=await waitEvent(0,e=>e.type==='mouseup' && e.target==='phrase');
       await desktop.mouse.move(scroll.x,scroll.y);
       await desktop.mouse.wheel(0,96);
       report.wheel=await waitEvent(0,e=>e.type==='wheel');
@@ -254,6 +248,7 @@ try {
       await desktop.mouse.move(button.x,button.y);
       let seq=nextSeq();
       await desktop.mouse.down();
+      const takeoverDown=await waitEvent(seq,e=>e.type==='mousedown' && e.target==='mark');
       await desktop.mouse.move(button.x+8,button.y,{steps:2});
       report.interruptedDrag=await waitEvent(seq,e=>e.type==='mousemove' && e.target==='mark' && e.x>target.x+3);
       await control(phone,'Take control');
@@ -263,16 +258,25 @@ try {
       await desktop.mouse.up();
       await delay(200);
       seq=nextSeq();
-      await lateClick(desktop,first);
+      await lateInput(desktop,first,'up');
+      await lateInput(desktop,first);
       await delay(200);
       assert.equal(nextSeq(),seq);
       let phoneButton=await viewerPoint(phone,fraction);
       await phone.mouse.move(phoneButton.x-5,phoneButton.y);
-      report.successorMove=await waitEvent(seq,e=>e.type==='mousemove' && e.target==='mark').catch(()=>null);
+      report.successorMove=await waitEvent(seq,e=>e.type==='mousemove' && e.target==='mark');
+      assert.ok(report.successorMove.trusted && report.successorMove.buttons===0,'missing unpressed successor move');
       seq=nextSeq();
       await phone.touchscreen.tap(phoneButton.x,phoneButton.y);
       report.successorClick=await waitEvent(seq,e=>e.type==='click' && e.target==='mark');
       await sample(desktop,'phone tap green',[40,124,80]);
+      const start=await viewerPoint(phone,target.start),end=await viewerPoint(phone,target.end);
+      await phone.mouse.move(start.x,start.y);
+      await phone.mouse.down();
+      await phone.mouse.move(end.x,end.y,{steps:8});
+      await phone.mouse.up();
+      report.selection=await waitEvent(report.successorClick.seq+1,e=>e.type==='mouseup' && e.target==='phrase');
+      report.focusAfterHandoff=await foregroundState();
       // Releasing with a button held must end the gesture before the next owner.
       const pressMark=async()=>{
         const seq=nextSeq();
@@ -282,9 +286,8 @@ try {
       };
       const cancelDown=await pressMark();
       await phone.locator('chiso-browser-view').evaluate(view=>view.renderRoot.querySelector('canvas').releasePointerCapture(view.activePointer));
-      await phone.mouse.move(phoneButton.x+1,phoneButton.y);
-      report.captureLostUp=await waitEvent(cancelDown.seq+1,e=>e.type==='mouseup').catch(()=>null);
       await phone.mouse.up();
+      report.captureLostUp=await waitEvent(cancelDown.seq+1,e=>e.type==='mouseup').catch(()=>null);
       const releaseDown=await pressMark();
       await bar(phone).getByRole('button',{name:'Release',exact:true}).press('Enter');
       report.releasedUp=await waitEvent(releaseDown.seq+1,e=>e.type==='mouseup').catch(()=>null);
@@ -308,7 +311,7 @@ try {
       await native('screencapture',['-x',path.join(out,'native-chat.png')]);
       await control(phone,'Take control');
       await toolbar(phone,'Viewer 2','Release');
-      await lateClick(phone,second);
+      await lateInput(phone,second);
       await mcp('select_tab',{id:report.target});
       await helper('expand-focused-control','Chat');
       await waitNative('Shared control owner');
@@ -322,7 +325,7 @@ try {
       const third=await generation(phone);
       await helper('press','Take control');
       report.localControl=[await toolbar(desktop,'Mac user','Take control'),await toolbar(phone,'Mac user','Take control')];
-      await lateClick(phone,third);
+      await lateInput(phone,third);
       await native('screencapture',['-x',path.join(out,'native-local.png')]);
       report.wrongChatClose=await desktop.evaluate(([peer,id])=>new Promise(resolve=>{
         const ws=new WebSocket('ws://'+location.host+'/api/sdk-chats/'+peer+'/browser/local-mac/tabs/'+encodeURIComponent(id)+'/view');
@@ -344,6 +347,8 @@ try {
       await control(phone,'Take control');
       await toolbar(phone,'Viewer 2','Release');
       const disconnectDown=await pressMark();
+      report.pressStarts={takeover:takeoverDown.seq,captureLoss:cancelDown.seq,
+        release:releaseDown.seq,disconnect:disconnectDown.seq};
       await phone.close();
       report.disconnectUp=await waitEvent(disconnectDown.seq+1,e=>e.type==='mouseup').catch(()=>null);
     });
@@ -368,13 +373,33 @@ try {
   report.eventsAfterReattach=(await mcp('evaluate',{id:report.target,script:'return motion.events'})).value;
   assert.deepEqual(report.eventsAfterReattach.filter(e=>e.type==='click' && e.target==='mark'),
     report.sourceEvents.filter(e=>e.type==='click' && e.target==='mark'));
+  // Read the source journal after reattachment, including events from a late
+  // release. Button activation and document capture are independent listeners.
+  const journal=report.eventsAfterReattach;
+  const counts=(start,end)=> {
+    const events=journal.slice(start,end);
+    return {button:events.filter(e=>e.type==='activation').length,
+      document:events.filter(e=>e.type==='click').length};
+  };
+  const press=report.pressStarts;
+  report.cancellations={
+    takeover:counts(press.takeover,report.successorMove.seq),
+    captureLoss:counts(press.captureLoss,press.release),
+    release:counts(press.release,press.disconnect),
+    disconnect:counts(press.disconnect,journal.length)
+  };
+  report.deliberate=counts(report.successorMove.seq,journal.find(e=>
+    e.seq>report.successorClick.seq && e.type==='mousedown').seq);
+  assert.deepEqual(report.deliberate,{button:1,document:1});
+  for(const [name,count] of Object.entries(report.cancellations))
+    assert.deepEqual(count,{button:0,document:0},name);
   assert.ok([...report.desktopControl,...report.phoneControl,...report.localControl,...report.released].every(s=>s.overflow===0));
   assert.equal(loads,1);
   const log=await readFile(path.join(out,'dev-local.log'),'utf8');
   report.starts=log.split('chat browser capture started: '+report.target).length-1;
   report.stops=log.split('chat browser capture stopped: '+report.target).length-1;
   assert.deepEqual([report.starts,report.stops],[2,2]);
-  for(const state of [report.focusDuring,report.focusAfterKey]) {
+  for(const state of [report.focusDuring,report.focusAfterKey,report.focusAfterHandoff]) {
     assert.equal(state.active,report.foreground);
     assert.ok(state.visible && state.focused);
     assert.equal(state.field,'local');
@@ -390,7 +415,6 @@ try {
   assert.equal(source.visibility,'visible');
   assert.ok(changes.some(draw=>draw.ms<elapsedMs/2) && changes.some(draw=>draw.ms>=elapsedMs/2),
     'expected a painted counter change in each half of the observation');
-  assert.ok(report.successorMove?.trusted && report.successorMove.buttons===0,'missing unpressed successor move');
   for(const up of [report.captureLostUp,report.releasedUp,report.disconnectUp])
     assert.ok(up?.trusted && up.buttons===0 && up.target!=='mark','missing cancellation release');
   report.passed=true;

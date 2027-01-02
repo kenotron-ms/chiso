@@ -33,19 +33,23 @@ export function documentHTML(marker) {
     document.querySelector('#mark').onclick=e=>{
       e.currentTarget.textContent=String(1+Number(e.currentTarget.dataset.count||0));
       e.currentTarget.dataset.count=e.currentTarget.textContent;
+      record({type:'activation', target:e.currentTarget.id, count:Number(e.currentTarget.dataset.count)});
       document.documentElement.style.background='#287c50';
     };
     paint(0);
     requestAnimationFrame(frame);
+    function record(event) {
+      const row={...event, seq:motion.events.length};
+      motion.events.push(row);
+      fetch('/event', {method:'POST',body:JSON.stringify(row)});
+    }
     for(const type of ['mousemove','mousedown','mouseup','click','wheel','scroll']) {
       document.addEventListener(type, e => {
-        const row = {
-        type, target:e.target.id, x:e.clientX, y:e.clientY, trusted:e.isTrusted, detail:e.detail,
+        record({
+          type, target:e.target.id, x:e.clientX, y:e.clientY, trusted:e.isTrusted, detail:e.detail,
           buttons:e.buttons, dy:e.deltaY, mode:e.deltaMode, scroll:scroller.scrollTop,
-          selection:getSelection().toString(), seq:motion.events.length
-        };
-        motion.events.push(row);
-        fetch('/event', {method:'POST',body:JSON.stringify(row)});
+          selection:getSelection().toString(), screenX:e.screenX
+        });
       },{capture:true,passive:true});
     }
   </script>`;
