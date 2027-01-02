@@ -79,6 +79,7 @@ jobs:
           CHISO_VERIFY_SHARED_VIEW: '1'
           REPLAY_MOTION_CASE: '1'
           REPLAY_VIRTUAL_ONLY: '1'
+          REPLAY_PRIMARY: ${{ contains(github.event.head_commit.message, '[primary-display]') }}
           CHROME_PATH: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
         run: |
           output="$RUNNER_TEMP/chiso-browser-captures"

@@ -18,6 +18,16 @@ static void replayHost(ChisoUtilityBrowser* view, BOOL capture) {
             if ([s.deviceDescription[@"NSScreenNumber"] isEqual:wanted]) screen = s;
         if (!screen) return;
         NSWindow* local = view.window;
+        // Keep the locally focused window on the runner's original screen in both conditions.
+        if ([NSProcessInfo.processInfo.environment[@"REPLAY_PRIMARY"] isEqual:@"true"] &&
+            [local.screen.deviceDescription[@"NSScreenNumber"] isEqual:wanted]) {
+            for (NSScreen* other in NSScreen.screens) {
+                if ([other.deviceDescription[@"NSScreenNumber"] isEqual:wanted]) continue;
+                [local setFrameOrigin:NSMakePoint(floor(NSMidX(other.frame)-NSWidth(local.frame)/2),
+                                                  floor(NSMidY(other.frame)-NSHeight(local.frame)/2))];
+                break;
+            }
+        }
         NSRect frame = NSMakeRect(0, 0, 1280, 800);
         NSWindow* w = [[ReplayWindow alloc] initWithContentRect:frame styleMask:NSWindowStyleMaskBorderless
                                                        backing:NSBackingStoreBuffered defer:NO];
@@ -39,7 +49,7 @@ static void replayHost(ChisoUtilityBrowser* view, BOOL capture) {
         view->replayBadge = badge;
         NSDictionary* meta = @{@"window":@(w.windowNumber), @"local":@(local.windowNumber),
             @"pid":@(NSProcessInfo.processInfo.processIdentifier), @"display":w.screen.deviceDescription[@"NSScreenNumber"] ?: @0,
-            @"wanted":wanted, @"frame":NSStringFromRect(w.frame), @"scale":@(w.backingScaleFactor),
+            @"localDisplay":local.screen.deviceDescription[@"NSScreenNumber"] ?: @0, @"wanted":wanted, @"frame":NSStringFromRect(w.frame), @"scale":@(w.backingScaleFactor),
             @"key":@(w.isKeyWindow), @"localKey":@(local.isKeyWindow)};
         [[NSJSONSerialization dataWithJSONObject:meta options:0 error:nil] writeToFile:replayPath(@"window.json") atomically:YES];
     } else if (!capture && view->replayWindow) {

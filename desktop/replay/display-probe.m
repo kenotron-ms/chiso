@@ -98,6 +98,38 @@ static CVReturn recordTick(CVDisplayLinkRef link, const CVTimeStamp *now,
     }
     return kCVReturnSuccess;
 }
+// Only operate on the hosted runner's original display and our virtual output.
+static CGError placePair(CGDirectDisplayID original, CGPoint originalOrigin,
+                         CGDirectDisplayID virtualID, CGPoint virtualOrigin) {
+    CGDisplayConfigRef config = NULL;
+    CGError err = CGBeginDisplayConfiguration(&config);
+    if (err != kCGErrorSuccess) return err;
+    err = CGConfigureDisplayOrigin(config, original, originalOrigin.x, originalOrigin.y);
+    if (err == kCGErrorSuccess)
+        err = CGConfigureDisplayOrigin(config, virtualID, virtualOrigin.x, virtualOrigin.y);
+    if (err == kCGErrorSuccess) return CGCompleteDisplayConfiguration(config, kCGConfigureForAppOnly);
+    CGCancelDisplayConfiguration(config);
+    return err;
+}
+
+// Stop the link before reading the callback journal. Start a fresh journal for the case.
+static BOOL checkRefresh(CGDirectDisplayID target, CVDisplayLinkRef link) {
+    [NSThread sleepForTimeInterval:2];
+    CVDisplayLinkStop(link);
+    NSMutableArray *arrivals = [NSMutableArray array];
+    double frequency = CVGetHostClockFrequency();
+    for (NSUInteger i = 1; i < nticks; i++)
+        [arrivals addObject:@(1000.0 * (ticks[i].actual - ticks[i-1].actual) / frequency)];
+    NSArray *sorted = [arrivals sortedArrayUsingSelector:@selector(compare:)];
+    double medianMs = sorted.count ? [sorted[sorted.count/2] doubleValue] : 0;
+    BOOL verified = CGMainDisplayID() == target && CGDisplayIsMain(target) &&
+                    arrivals.count >= 90 && medianMs >= 15 && medianMs <= 18.5;
+    save(@"primary-refresh.json", @{@"display":@(target), @"main":@(CGMainDisplayID()),
+         @"intervalsMs":arrivals, @"medianMs":@(medianMs), @"verified":@(verified)});
+    nticks = 0;
+    return verified;
+}
+
 static int runProbe(NSString *binary) {
     NSDictionary *original = topology();
     save(@"before.json", original);
@@ -129,6 +161,10 @@ static int runProbe(NSString *binary) {
     }
     int status = 1;
     __attribute__((objc_precise_lifetime)) DisplayHandle *virtualDisplay = nil;
+    BOOL primaryCase = [NSProcessInfo.processInfo.environment[@"REPLAY_PRIMARY"] isEqual:@"true"];
+    CGDirectDisplayID originalMain = CGMainDisplayID();
+    CGPoint oldMainOrigin = CGDisplayBounds(originalMain).origin, oldVirtualOrigin = CGPointZero;
+    BOOL layoutChanged = NO;
     @try {
         if (chosen) {
             previous = CGDisplayCopyDisplayMode(target);
@@ -142,12 +178,41 @@ static int runProbe(NSString *binary) {
             if (!target) return 1;
         }
         [NSThread sleepForTimeInterval:2];
+        if (primaryCase) {
+            NSDictionary *beforeSwitch = topology();
+            save(@"before-switch.json", beforeSwitch);
+            if (!virtualDisplay || original.count != 1 || beforeSwitch.count != 2 ||
+                !CGDisplayIsMain(originalMain) || CGDisplayIsInMirrorSet(target)) return 1;
+            oldVirtualOrigin = CGDisplayBounds(target).origin;
+            // Preserve the displays' relative positions while moving the global origin.
+            CGPoint shifted = CGPointMake(oldMainOrigin.x - oldVirtualOrigin.x,
+                                          oldMainOrigin.y - oldVirtualOrigin.y);
+            CGError err = placePair(originalMain, shifted, target, CGPointZero);
+            layoutChanged = (err == kCGErrorSuccess);
+            [NSThread sleepForTimeInterval:2];
+            NSDictionary *placed = topology();
+            save(@"primary-switch.json", @{@"error":@(err), @"target":@(target),
+                 @"main":@(CGMainDisplayID()), @"topology":placed});
+            NSDictionary *mode = placed[@(target).stringValue][@"mode"];
+            if (!layoutChanged || CGMainDisplayID() != target ||
+                [mode[@"pixelsWide"] intValue] != 1600 || [mode[@"pixelsHigh"] intValue] != 1000 ||
+                fabs([mode[@"hz"] doubleValue] - 60) > .5) return 1;
+        }
         save(@"selected.json", @{@"display":@(target), @"virtual":@(virtualDisplay != nil), @"topology":topology()});
         CVDisplayLinkRef link = NULL;
         CVReturn linkResult = CVDisplayLinkCreateWithCGDisplay(target, &link);
         if (linkResult == kCVReturnSuccess) {
             linkResult = CVDisplayLinkSetOutputCallback(link, recordTick, NULL);
             if (linkResult == kCVReturnSuccess) linkResult = CVDisplayLinkStart(link);
+        }
+        if (primaryCase) {
+            BOOL ready = linkResult == kCVReturnSuccess && checkRefresh(target, link);
+            if (ready) linkResult = CVDisplayLinkStart(link);
+            if (!ready || linkResult != kCVReturnSuccess) {
+                save(@"primary-link-error.json", @{@"cvReturn":@(linkResult), @"refreshVerified":@(ready)});
+                if (link) CVDisplayLinkRelease(link);
+                return 1;
+            }
         }
         NSTask *task = [NSTask new];
         task.executableURL = [NSURL fileURLWithPath:binary];
@@ -169,6 +234,11 @@ static int runProbe(NSString *binary) {
             [samples addObject:@[@(ticks[i].actual), @(ticks[i].scheduled)]];
         save(@"refresh.json", @{@"cvReturn":@(linkResult), @"frequency":@(CVGetHostClockFrequency()), @"ticks":samples});
     } @finally {
+        if (layoutChanged) {
+            CGError err = placePair(originalMain, oldMainOrigin, target, oldVirtualOrigin);
+            save(@"restore-layout.json", @{@"error":@(err), @"topology":topology()});
+            if (err != kCGErrorSuccess) status = 1;
+        }
         if (previous) {
             CGError err = CGDisplaySetDisplayMode(target, previous, NULL);
             save(@"restore-mode.json", @{@"error":@(err)});

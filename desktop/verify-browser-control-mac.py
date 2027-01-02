@@ -630,7 +630,7 @@ def verify_chat_owned_tabs():
 try:
     subprocess.run(["xcrun", "swiftc", "desktop/verify-browser-focus-mac.swift", "-o", str(helper)], check=True)
     def start_app():
-        replay_env = [part for key in ("REPLAY_DISPLAY", "REPLAY_WINDOW_OUTPUT") if key in os.environ
+        replay_env = [part for key in ("REPLAY_DISPLAY", "REPLAY_WINDOW_OUTPUT", "REPLAY_PRIMARY") if key in os.environ
                       for part in ("--env", key + "=" + os.environ[key])]
         subprocess.run(
             ["open", "-n", *replay_env, "--env", f"HOME={home}", "--env", f"XDG_DATA_HOME={data_home}", "--stdout", str(log), "--stderr", str(log), "-a", str(bundle)],
