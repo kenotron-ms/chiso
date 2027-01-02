@@ -1,6 +1,6 @@
 import {LitElement,html,nothing,type PropertyValues} from 'lit';
 import {customElement,property,state} from 'lit/decorators.js';
-import RFB from '@novnc/novnc';
+import type RFB from '@novnc/novnc';
 import {attachInput} from '../lib/browser/input.js';
 import {attachCursor} from '../lib/browser/cursor.js';
 import type {BrowserClientState,BrowserTabState} from '../lib/browser/types.js';
@@ -51,6 +51,9 @@ export class ChisoRemoteBrowser extends LitElement {
   if(!this.isConnected||!this.surface||!this.endpoint||!this.tabId||document.hidden||!this.visible)return;
   const version=++this.version;this.abort=new AbortController();this.room=this.initial;this.error='';
   try {
+   // Loading the optional renderer must not block chat or local-browser modules.
+   const {default:RemoteFrameBuffer}=await import('@novnc/novnc');
+   if(version!==this.version||!this.isConnected)return;
    const platform=/Mac|iPhone|iPad/i.test(navigator.userAgent)?'Mac browser':/Windows/i.test(navigator.userAgent)?'Windows browser':'Web browser';
    const r=await fetch(this.url('/clients'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:platform}),signal:this.abort.signal});
    if(!r.ok){if(r.status===404){this.error='Browser tab closed';this.emitState();return;}throw Error('Browser unavailable');}
@@ -59,7 +62,7 @@ export class ChisoRemoteBrowser extends LitElement {
    const protocols=['chiso-browser','client.'+this.proof],control=this.control=new WebSocket(this.wsURL('/control?client='+encodeURIComponent(this.clientID)),protocols);
    control.onmessage=e=>{if(version!==this.version||control!==this.control)return;const m=JSON.parse(String(e.data)) as BrowserTabState&{id?:number;error?:string};if(m.type==='state'){const wasMine=this.mine();this.room=m;if(wasMine&&!this.mine())this.input?.release();this.updateInput();this.requestUpdate();this.emitState();return;}const pending=this.pending.get(Number(m.id));if(pending){clearTimeout(pending.timer);this.pending.delete(Number(m.id));pending.resolve({confirmed:!m.error});}if(m.error&&m.error!=='Take control')this.dispatchEvent(new CustomEvent('browser-operation-error',{detail:{error:m.error},bubbles:true,composed:true}));};
    control.onclose=()=>{if(version===this.version)this.retry();};
-   const viewer=this.rfb=new RFB(this.surface,this.wsURL('/rfb?client='+encodeURIComponent(this.clientID)),{wsProtocols:protocols});viewer.scaleViewport=true;viewer.resizeSession=false;viewer.viewOnly=true;viewer.showDotCursor=false;
+   const viewer=this.rfb=new RemoteFrameBuffer(this.surface,this.wsURL('/rfb?client='+encodeURIComponent(this.clientID)),{wsProtocols:protocols});viewer.scaleViewport=true;viewer.resizeSession=false;viewer.viewOnly=true;viewer.showDotCursor=false;
    viewer.addEventListener('connect',()=>{if(version!==this.version)return;this.connected=true;this.attempts=0;const canvas=this.surface!.querySelector('canvas');if(canvas){Object.defineProperties(canvas,{videoWidth:{get:()=>canvas.width},videoHeight:{get:()=>canvas.height}});canvas.parentElement!.style.position='relative';this.input=attachInput({video:canvas,send:(type,params)=>this.send(type,params),getViewport:()=>this.room?.viewport||{width:1280,height:720},canControl:()=>this.mine(),hostOS:registration.hostOS});this.cursor=attachCursor({video:canvas,input:this.input.element,getState:()=>({owner:this.room?.owner?.id||'',clientID:this.clientID}),getPointer:()=>this.input?.pointer()||{x:0,y:0},getURL:()=>this.url('/cursor')});}this.updateInput();this.emitState();});
    viewer.addEventListener('disconnect',()=>{if(version===this.version)this.retry();});this.emitState();
   } catch{if(version!==this.version||this.abort?.signal.aborted)return;this.retry();}
