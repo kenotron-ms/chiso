@@ -1,0 +1,68 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+)
+
+// bridgeMu orders viewer commands, local takeover, presentation teardown and
+// native input delivery. A disconnected cast cannot release a newer cast.
+type browserViewerControl struct {
+	lease      string
+	Controller uint64 `json:"controller"`
+	Generation uint64 `json:"generation"`
+	Local      bool   `json:"local"`
+}
+
+func (s *browserViewerControl) set(viewer uint64, local bool) {
+	if s.Controller != viewer || s.Local != local {
+		s.Controller, s.Local = viewer, local
+		s.Generation++
+	}
+}
+
+func (c *Companion) handleBrowserViewer(w http.ResponseWriter, r *http.Request) {
+	var cmd struct {
+		SessionID, ID, Lease, Action string
+		Viewer, Generation           uint64
+		X, Y                         *float64
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048)).Decode(&cmd) != nil ||
+		cmd.Viewer == 0 || cmd.SessionID == "" || !strings.HasPrefix(cmd.ID, cmd.SessionID+":") {
+		http.Error(w, "Invalid viewer", 400)
+		return
+	}
+	c.bridgeMu.Lock()
+	defer c.bridgeMu.Unlock()
+	tab := c.browserTabs[cmd.ID]
+	if tab == nil || cmd.Lease == "" || cmd.Lease != tab.control.lease {
+		http.NotFound(w, r)
+		return
+	}
+	state := &tab.control
+	before := state.Generation
+	switch cmd.Action {
+	case "take":
+		state.set(cmd.Viewer, false)
+	case "release":
+		if state.Controller == cmd.Viewer {
+			state.set(0, false)
+		}
+	case "click":
+		if state.Controller == cmd.Viewer && state.Generation == cmd.Generation && cmd.X != nil && cmd.Y != nil &&
+			*cmd.X >= 0 && *cmd.X < 1 && *cmd.Y >= 0 && *cmd.Y < 1 {
+			if !tab.primaryClick(*cmd.X, *cmd.Y) {
+				http.Error(w, "Click unavailable", 409)
+				return
+			}
+		}
+	default:
+		http.Error(w, "Unknown viewer action", 400)
+		return
+	}
+	if before != state.Generation {
+		c.browserLayout()
+	}
+	browserControlJSON(w, state)
+}

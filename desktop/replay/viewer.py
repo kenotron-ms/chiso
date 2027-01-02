@@ -9,10 +9,12 @@ import socketserver
 import subprocess
 import threading
 import time
+import urllib.request
+import re
 from http.server import BaseHTTPRequestHandler
 
 
-def observe(socket_path, captures, focus_helper):
+def observe(socket_path, captures, focus_helper, start_native):
     assert os.uname().sysname == "Darwin" and os.environ.get("GITHUB_ACTIONS") == "true"
     run = f"mv-{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}"
     runtime = Path("/tmp") / ("chiso-" + run)
@@ -60,6 +62,7 @@ def observe(socket_path, captures, focus_helper):
     class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
         daemon_threads = True
 
+    socket_path.parent.mkdir(parents=True,exist_ok=True)
     relay_path = socket_path.parent / "observe.sock"
     with Server(str(relay_path), Relay) as relay:
         os.chmod(relay_path, 0o600)
@@ -90,6 +93,21 @@ def observe(socket_path, captures, focus_helper):
                     time.sleep(1)
                 else:
                     raise RuntimeError("dev-local readiness timeout")
+                url = 'http://127.0.0.1:8341/api/sdk-chats'
+                for _ in range(100):
+                    try:
+                        with urllib.request.urlopen(url, timeout=2):
+                            break
+                    except OSError:
+                        time.sleep(.2)
+                body = {"harness":"claude","projectPath":os.getcwd(),"prompt":"Shared view fixture",
+                        "memoryExcluded":True,"useHarnessDefault":True}
+                req = urllib.request.Request(url,data=json.dumps(body).encode(),headers={"Content-Type":"application/json"})
+                with urllib.request.urlopen(req, timeout=30) as res:
+                    owner = json.load(res)["id"]
+                assert re.fullmatch("[a-f0-9]{32}",owner)
+                start_native(owner)
+                env["REPLAY_OWNER_CHAT"] = owner
                 subprocess.run(["node", "desktop/replay/viewer.mjs"], check=True, env=env, timeout=180)
             finally:
                 subprocess.run([*service, "drain"], env=env, check=True)

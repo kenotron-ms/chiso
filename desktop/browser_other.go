@@ -5,7 +5,13 @@ package main
 import "errors"
 
 type browserRect struct{ X, Y, Width, Height float64 }
-type browserTab struct{ captures int }
+type browserTab struct {
+	captures int
+	control  browserViewerControl
+}
+
+func (*browserTab) primaryClick(float64, float64) bool { return false }
+
 type browserTabState struct {
 	ID           string `json:"id"`
 	URL          string `json:"url"`

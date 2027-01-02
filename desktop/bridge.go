@@ -200,7 +200,25 @@ func (c *Companion) browserMessage(window application.Window, raw string, origin
 		}
 		defer c.bridgeMu.Unlock()
 		var actionErr error
+		tab := c.browserTabs[message.ID]
+		if tab != nil && tab.control.Controller != 0 {
+			switch message.Type {
+			case "navigate", "back", "forward", "reload":
+				return
+			}
+		}
 		switch message.Type {
+		case "take-control", "release-control":
+			if tab == nil || !c.browserViewVisible(message.ID) {
+				return
+			}
+			if message.Type == "take-control" && tab.control.Controller != 0 {
+				tab.control.set(0, true)
+			}
+			if message.Type == "release-control" && tab.control.Local {
+				tab.control.set(0, false)
+			}
+			c.browserLayout()
 		case "layout":
 			if message.Rect.Width >= 0 && message.Rect.Height >= 0 && message.Rect.Width < 10000 && message.Rect.Height < 10000 {
 				c.mu.Lock()

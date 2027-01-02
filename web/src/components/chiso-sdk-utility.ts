@@ -101,7 +101,8 @@ function legacyPageContent(blocks: PageBlock[], remoteHost = ''): PartialBlock[]
 }
 type UtilityTabId = 'new' | 'side' | 'voice' | 'files' | 'coordination' | 'changes' | 'pages' | 'meetings' | 'browser' | 'shared-browser' | 'goal' | 'meta' | 'memory';
 type UtilityTab = { id: string; kind: UtilityTabId; viewId?: string; pageId?: string; filePath?: string; fileLine?: number; fileContext?: FileReferenceContext; url?: string; title?: string; sideChatId?: string; draft?: string };
-type BrowserState = { tabs?: { id:string; url:string; title:string; canGoBack:boolean; canGoForward:boolean }[]; error?:string };
+type NativeControl = {controller:number; local:boolean; generation:number};
+type BrowserState = { tabs?: { id:string; url:string; title:string; canGoBack:boolean; canGoForward:boolean; control?:NativeControl }[]; error?:string };
 type BrowserBridge = { platform?: 'android'|'mac'; chatPopout?: boolean; send: (message: Record<string, unknown>) => void };
 declare global { interface Window { __chisoChatPopout?: () => void; __chisoDesktopBrowser?: BrowserBridge; __chisoPendingBrowserOpens?: {id:string;url:string;sessionId?:string;background?:boolean}[]; __chisoBrowserUtilityReady?: boolean } }
 const TABS_KEY = 'chiso.sdk.utility.tabs.';
@@ -272,7 +273,7 @@ export class ChisoSDKUtility extends LitElement {
   private conflictDraft?: NoteConflictDraft;
   private browserOpened = new Set<string>();
   private browserRestoring = new Set<string>();
-  private browserStates = new Map<string, { canGoBack:boolean; canGoForward:boolean }>();
+  private browserStates = new Map<string, { canGoBack:boolean; canGoForward:boolean; control?:NativeControl }>();
   private browserError = '';
   private browserMenuOpen = false;
   private browserPollTimer?: number;
@@ -811,8 +812,8 @@ export class ChisoSDKUtility extends LitElement {
       if (native.url && tab.url !== native.url) { tab.url = native.url; changed = true; }
       if (native.title && tab.title !== native.title) { tab.title = native.title; changed = true; }
       const previous = this.browserStates.get(native.id);
-      if (!previous || previous.canGoBack !== native.canGoBack || previous.canGoForward !== native.canGoForward) {
-        this.browserStates.set(native.id, {canGoBack:native.canGoBack,canGoForward:native.canGoForward}); changed = true;
+      if (!previous || previous.canGoBack !== native.canGoBack || previous.canGoForward !== native.canGoForward || previous.control?.generation !== native.control?.generation) {
+        this.browserStates.set(native.id, {canGoBack:native.canGoBack,canGoForward:native.canGoForward,control:native.control}); changed = true;
       }
       if (native.url) this.rememberBrowserPage(native.url, native.title || tab.title || native.url, false);
     }
@@ -879,6 +880,8 @@ export class ChisoSDKUtility extends LitElement {
     return html`<section class="native-browser"><div class="native-browser-toolbar">
       <div class="native-browser-history"><chiso-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Back" tooltip="Back" ?disabled=${!state?.canGoBack} @click=${() => this.browserSend({type:'back',id:tab.id})}>${icon(ArrowLeft,{size:16})}</chiso-ui-button><chiso-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Forward" tooltip="Forward" ?disabled=${!state?.canGoForward} @click=${() => this.browserSend({type:'forward',id:tab.id})}>${icon(ChevronRight,{size:16})}</chiso-ui-button><chiso-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Reload" tooltip="Reload" ?disabled=${!tab.url} @click=${() => this.browserSend({type:'reload',id:tab.id})}>${icon(RefreshCw,{size:15})}</chiso-ui-button></div>
       <chiso-ui-text-field class="native-browser-address" size="small" type="text" aria-label="Search or enter a URL" placeholder="Search or enter a URL" .value=${tab.url || ''} @keydown=${(event: KeyboardEvent) => { if (event.key === 'Enter') { this.navigateBrowser(tab, (event.target as ChisoUITextField).liveValue); (event.target as ChisoUITextField).blur(); } }}></chiso-ui-text-field>
+      ${state?.control && (state.control.controller || state.control.local) ? html`<span>${state.control.local ? 'Mac user' : 'Viewer '+state.control.controller}</span>
+        <chiso-ui-button size="small" @click=${() => this.browserSend({type:state.control?.local ? 'release-control':'take-control',id:tab.id})}>${state.control.local ? 'Release' : 'Take control'}</chiso-ui-button>` : nothing}
       <div class="native-browser-actions"><chiso-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Open in default browser" tooltip="Open in default browser" ?disabled=${!tab.url} @click=${() => this.browserSend({type:'external',url:tab.url})}>${icon(ExternalLink,{size:15})}</chiso-ui-button><chiso-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Browser options" tooltip="Browser options" haspopup="menu" .expanded=${this.browserMenuOpen} @click=${() => { this.browserMenuOpen = !this.browserMenuOpen; this.paintAll(); }}>${icon(Ellipsis,{size:17})}</chiso-ui-button>${popupPresence(this.browserMenuOpen ? html`<chiso-ui-menu class="native-browser-menu" label="Browser options" @menu-dismiss=${() => { this.browserMenuOpen = false; this.paintAll(); }}><chiso-ui-menu-item @click=${() => { this.browserMenuOpen = false; this.addTab('browser'); }}>New browser tab</chiso-ui-menu-item>${tab.url ? html`<chiso-ui-menu-item @click=${() => void this.copyBrowserURL(tab.url || '')}>Copy URL</chiso-ui-menu-item>` : nothing}</chiso-ui-menu>` : nothing)}</div>
     </div>${this.browserError ? html`<div class="native-browser-error" role="alert">${this.browserError}</div>` : nothing}<div class="native-browser-viewport">${!tab.url ? html`<div class="native-browser-home"><h2>Tools</h2><div class="native-browser-tool-grid">
       <chiso-ui-button size="small" variant="secondary" full-width @click=${() => this.chooseTool('changes')}>${icon(GitCompare,{size:16})}<span>Changes</span></chiso-ui-button>

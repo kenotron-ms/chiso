@@ -8,11 +8,11 @@ import '../ui/button.js';
 import { type ChisoUISelect } from '../ui/select.js';
 import '../ui/select.js';
 
-interface ViewTab { id:string; hostId:string; url:string; title:string }
+interface ViewTab { canClick?:boolean; id:string; hostId:string; url:string; title:string }
 
 interface FrameViewport { cssWidth:number; cssHeight:number }
 
-interface ViewerControl { viewer:number; controller:number; generation:number }
+interface ViewerControl { local?:boolean; viewer:number; controller:number; generation:number }
 
 @customElement('chiso-browser-view')
 export class ChisoBrowserView extends LitElement {
@@ -161,7 +161,7 @@ export class ChisoBrowserView extends LitElement {
     this.status = 'Connecting…';
     const url = new URL(`${this.endpoint}/${encodeURIComponent(tab.hostId)}/tabs/${encodeURIComponent(tab.id)}/view`, location.href);
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-    const socket = this.socket = new WebSocket(url, tab.hostId === 'local-mac' ? [] : ['chiso-browser-control.v2', 'chiso-browser-control.v1']);
+    const socket = this.socket = new WebSocket(url, tab.hostId === 'local-mac' && !tab.canClick ? [] : ['chiso-browser-control.v2', 'chiso-browser-control.v1']);
     let viewport:FrameViewport | undefined;
     socket.onopen = () => socket.send('next');
     socket.onmessage = async ({data}) => {
@@ -174,7 +174,7 @@ export class ChisoBrowserView extends LitElement {
           this.control = next;
           if (changed) {
             this.stopResizing();
-            if (this.hasControl) this.startResizing();
+            if (this.hasControl && tab.hostId !== 'local-mac') this.startResizing();
             this.clearPointer();
             this.composing = false;
           }
@@ -271,10 +271,12 @@ export class ChisoBrowserView extends LitElement {
     this.sendInput('cancel');
   };
 
+  private get macTab() { return this.tabs.find(t => t.id === this.selected)?.hostId === 'local-mac'; }
+
   private framePoint(event:MouseEvent) {
     const canvas = event.currentTarget as HTMLCanvasElement;
     // Wait for a frame from the requested viewport before admitting a gesture.
-    if (this.paintedViewport?.cssWidth !== this.requestedWidth || this.paintedViewport.cssHeight !== this.requestedHeight) return;
+    if (!this.paintedViewport || (!this.macTab && (this.paintedViewport.cssWidth !== this.requestedWidth || this.paintedViewport.cssHeight !== this.requestedHeight))) return;
     const box = canvas.getBoundingClientRect();
     const scale = Math.min(box.width / canvas.width, box.height / canvas.height);
     if (!scale) return;
@@ -311,10 +313,10 @@ export class ChisoBrowserView extends LitElement {
           keyboard.style.top = (event.clientY - box.top) + 'px';
           keyboard.focus({preventScroll:true});
         }
-        this.sendInput('down', {x,y});
+        if (!this.macTab) this.sendInput('down', {x,y});
         break;
       case 'pointermove':
-        if (!inside && !active) return;
+        if (this.macTab || (!inside && !active)) return;
         if (active && !(event.buttons & 1)) { this.cancelPointer(); return; }
         // Keep selecting to the nearest edge while dragging through a letterbox.
         this.sendInput('move', {x:Math.max(0,Math.min(1-Number.EPSILON,x)), y:Math.max(0,Math.min(1-Number.EPSILON,y))});
@@ -322,7 +324,7 @@ export class ChisoBrowserView extends LitElement {
       case 'pointerup':
         if (!active) return;
         this.clearPointer();
-        if (inside) this.sendInput('up', {x,y});
+        if (inside) this.sendInput(this.macTab ? 'click' : 'up', {x,y});
         else this.sendInput('cancel');
         break;
     }
@@ -330,7 +332,7 @@ export class ChisoBrowserView extends LitElement {
   }
 
   private wheel(event:WheelEvent) {
-    if (!this.hasControl) return;
+    if (!this.hasControl || this.macTab) return;
     const point = this.framePoint(event);
     if (!point?.inside) return;
     event.preventDefault();
@@ -436,9 +438,9 @@ export class ChisoBrowserView extends LitElement {
         }}></chiso-ui-select>
       ${selected ? html`
         <span class="identity"><span>${mac ? 'Mac browser' : 'Local Chromium'}</span>
-          <span class="owner" aria-live="polite">${mac ? 'View only' : this.control ? (this.control.controller ? `Viewer ${this.control.controller}` : 'No controller') : '—'}</span>
+          <span class="owner" aria-live="polite">${mac && !selected.canClick ? 'View only' : this.control?.local ? 'Mac user' : this.control ? (this.control.controller ? `Viewer ${this.control.controller}` : 'No controller') : '—'}</span>
         </span>
-        ${mac ? nothing : html`<chiso-ui-button size="small" ?disabled=${!this.control} @click=${this.toggleControl}>${this.hasControl ? 'Release' : 'Take control'}</chiso-ui-button>`}` : nothing}
+        ${mac && !selected.canClick ? nothing : html`<chiso-ui-button size="small" ?disabled=${!this.control} @click=${this.toggleControl}>${this.hasControl ? 'Release' : 'Take control'}</chiso-ui-button>`}` : nothing}
       ${this.creationHost ? html`<chiso-ui-button icon-only size="small" variant="quiet" accessible-label="New tab" tooltip="New tab"
         @click=${() => this.editAddress(true)}>${icon(Plus, {size:16})}</chiso-ui-button>` : nothing}
       <chiso-ui-button icon-only variant="quiet" size="small" accessible-label="Refresh tabs" @click=${this.refresh}>${icon(RefreshCw, {size:16})}</chiso-ui-button>`}
@@ -446,7 +448,7 @@ export class ChisoBrowserView extends LitElement {
     <div class="viewport"><canvas ?controlled=${this.hasControl}
       @pointerdown=${this.pointer} @pointermove=${this.pointer} @pointerup=${this.pointer}
       @pointercancel=${this.pointer} @lostpointercapture=${this.pointer} @wheel=${this.wheel} ?hidden=${!!this.status} aria-label="Shared browser page"></canvas>
-      ${this.hasControl && !this.status ? keyed(this.control!.generation, html`<textarea
+      ${!mac && this.hasControl && !this.status ? keyed(this.control!.generation, html`<textarea
         aria-label="Shared page keyboard" data-generation=${this.control!.generation} autocapitalize="off"
         autocomplete="off" spellcheck="false" @keydown=${this.key} @keyup=${this.key} @beforeinput=${this.beforeInput}
         @compositionstart=${this.composition} @compositionupdate=${this.composition} @compositionend=${this.composition}

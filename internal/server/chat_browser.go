@@ -36,6 +36,7 @@ type browserCommand struct {
 }
 
 type browserTab struct {
+	CanClick  bool      `json:"canClick,omitempty"`
 	HostID    string    `json:"hostId"`
 	SessionID string    `json:"sessionId"`
 	ID        target.ID `json:"id"`

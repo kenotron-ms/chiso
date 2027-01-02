@@ -627,15 +627,16 @@ def verify_chat_owned_tabs():
 
 try:
     subprocess.run(["xcrun", "swiftc", "desktop/verify-browser-focus-mac.swift", "-o", str(helper)], check=True)
-    subprocess.run(
-        ["open", "-n", "--env", f"HOME={home}", "--env", f"XDG_DATA_HOME={data_home}", "--stdout", str(log), "--stderr", str(log), "-a", str(bundle)],
-        check=True,
-    )
-    wait_for("local Chiso server", server_url.exists)
-    # Browser controls must be usable before a terminal lazily starts sessiond.
-    wait_for("native browser control socket", socket_path.exists)
-    if socket_path.stat().st_mode & 0o777 != 0o600:
-        raise AssertionError("Native browser control socket is not mode 0600")
+    def start_app():
+        subprocess.run(
+            ["open", "-n", "--env", f"HOME={home}", "--env", f"XDG_DATA_HOME={data_home}", "--stdout", str(log), "--stderr", str(log), "-a", str(bundle)],
+            check=True,
+        )
+        wait_for("local Chiso server", server_url.exists)
+        # Browser controls must be usable before a terminal lazily starts sessiond.
+        wait_for("native browser control socket", socket_path.exists)
+        if socket_path.stat().st_mode & 0o777 != 0o600:
+            raise AssertionError("Native browser control socket is not mode 0600")
     def has_control(label):
         return subprocess.run([helper, "has-control", label], capture_output=True).returncode == 0
 
@@ -647,15 +648,26 @@ try:
 
     # Both modes start from a painted chat. Startup view restoration can hide
     # a browser tab opened before the app has finished choosing its main view.
-    wait_for("native Chiso window", lambda: native_ready("window-ready"))
-    select_chat("Browser control check")
-    wait_for("painted chat controls", lambda: has_control("Chat options"))
+    def start_shared_fixture(chat_id):
+        # The native app has its own isolated store. Give its local UI the
+        # dev-local owner identity before launch so the human can select it.
+        owner = json.loads((chat_dir / ('a'*32 + '.json')).read_text())
+        owner.update(id=chat_id,title='Shared control owner')
+        (chat_dir / (chat_id + '.json')).write_text(json.dumps(owner))
+        start_app()
+        wait_for("native Chiso window", lambda: native_ready("window-ready"))
+        select_chat("Foreground draft check")
+        wait_for("painted chat controls", lambda: has_control("Chat options"))
 
     if os.environ.get("CHISO_VERIFY_SHARED_VIEW") == "1":
         from replay.viewer import observe
-        select_chat("Foreground draft check")
-        observe(socket_path, captures, helper)
+        observe(socket_path, captures, helper, start_shared_fixture)
         raise SystemExit(0)
+
+    start_app()
+    wait_for("native Chiso window", lambda: native_ready("window-ready"))
+    select_chat("Browser control check")
+    wait_for("painted chat controls", lambda: has_control("Chat options"))
 
     if os.environ.get("CHISO_VERIFY_CAPTURE_ONLY") == "1":
         from verify_capture_mac import observe

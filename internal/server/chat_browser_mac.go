@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"io"
@@ -37,11 +38,15 @@ func macBrowserSocket() string {
 }
 
 func macBrowserAction(ctx context.Context, client *http.Client, chat, action string, id target.ID, result any) error {
-	body, err := json.Marshal(map[string]string{"sessionId": chat, "action": action, "id": string(id)})
+	return macBrowserRequest(ctx, client, "/action", map[string]string{"sessionId": chat, "action": action, "id": string(id)}, result)
+}
+
+func macBrowserRequest(ctx context.Context, client *http.Client, endpoint string, command, result any) error {
+	body, err := json.Marshal(command)
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://unix/action", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://unix"+endpoint, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
@@ -76,6 +81,36 @@ func listMacTabs(ctx context.Context, path, chat string) ([]browserTab, error) {
 	return result.Tabs, nil
 }
 
+type macViewer struct {
+	client *http.Client
+	chat   string
+	id     target.ID
+	lease  string
+}
+
+func (cast *tabCast) syncMacState(state viewerState) {
+	c := &cast.control
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if state.Generation <= c.generation {
+		return
+	}
+	c.owner, c.local, c.generation = state.Controller, state.Local, state.Generation
+	close(c.changed)
+	c.changed = make(chan struct{})
+}
+
+func (cast *tabCast) macCommand(ctx context.Context, viewer uint64, action string, input viewerInput) error {
+	m := cast.mac
+	cmd := map[string]any{"sessionId": m.chat, "id": m.id, "lease": m.lease, "viewer": viewer, "action": action, "generation": input.Generation, "x": input.X, "y": input.Y}
+	var state viewerState
+	if err := macBrowserRequest(ctx, m.client, "/viewer", cmd, &state); err != nil {
+		return err
+	}
+	cast.syncMacState(state)
+	return nil
+}
+
 func startMacCast(root context.Context, chat string, id target.ID) (*tabCast, error) {
 	path := macBrowserSocket()
 	if path == "" || !strings.HasPrefix(string(id), chat+":") {
@@ -89,7 +124,18 @@ func startMacCast(root context.Context, chat string, id target.ID) (*tabCast, er
 		if tab.ID == id {
 			ctx, stop := context.WithCancel(root)
 			cast := &tabCast{stop: stop, done: make(chan struct{}), changed: make(chan struct{})}
-			go cast.pullMacFrames(ctx, path, chat, id)
+			lease := ""
+			if tab.CanClick {
+				lease = rand.Text()
+				cast.mac = &macViewer{localipc.BrowserClient(path), chat, id, lease}
+				cast.control.changed = make(chan struct{})
+			}
+			presentation, err := openMacPresentation(ctx, path, chat, id, lease)
+			if err != nil {
+				stop()
+				return nil, err
+			}
+			go cast.pullMacFrames(ctx, path, chat, id, presentation)
 			return cast, nil
 		}
 	}
@@ -98,13 +144,13 @@ func startMacCast(root context.Context, chat string, id target.ID) (*tabCast, er
 
 // Hold a native presentation for exactly as long as this shared cast. The
 // screenshots still have their individual IPC timeouts.
-func openMacPresentation(ctx context.Context, path, chat string, id target.ID) (*http.Response, error) {
+func openMacPresentation(ctx context.Context, path, chat string, id target.ID, lease string) (*http.Response, error) {
 	client := localipc.BrowserClient(path)
 	client.Timeout = 0
 	transport := client.Transport.(*http.Transport)
 	transport.ResponseHeaderTimeout = 20 * time.Second
 	transport.DisableKeepAlives = true
-	query := url.Values{"sessionId": {chat}, "id": {string(id)}}
+	query := url.Values{"sessionId": {chat}, "id": {string(id)}, "lease": {lease}}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://unix/capture?"+query.Encode(), nil)
 	if err != nil {
 		return nil, err
@@ -119,13 +165,12 @@ func openMacPresentation(ctx context.Context, path, chat string, id target.ID) (
 
 // The native command snapshots the existing WKWebView. Never select, open or
 // resize it for a viewer. Wait between completed requests even on a slow host.
-func (cast *tabCast) pullMacFrames(ctx context.Context, path, chat string, id target.ID) {
+func (cast *tabCast) pullMacFrames(ctx context.Context, path, chat string, id target.ID, presentation *http.Response) {
 	defer close(cast.done)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	presentation, err := openMacPresentation(ctx, path, chat, id)
-	if err != nil {
-		return
+	if cast.mac != nil {
+		defer cast.mac.client.CloseIdleConnections()
 	}
 	go func() {
 		// If the native app exits, end this cast even if its socket path is reused.
@@ -139,11 +184,15 @@ func (cast *tabCast) pullMacFrames(ctx context.Context, path, chat string, id ta
 	defer log.Printf("chat browser capture stopped: %s", id)
 	for ctx.Err() == nil {
 		var shot struct {
+			Control  viewerState
 			MimeType string
 			Data     []byte
 		}
 		if err := macBrowserAction(ctx, client, chat, "screenshot", id, &shot); err != nil || shot.MimeType != "image/jpeg" || len(shot.Data) == 0 {
 			return
+		}
+		if cast.mac != nil {
+			cast.syncMacState(shot.Control)
 		}
 		cast.publish(shot.Data, nil)
 		select {

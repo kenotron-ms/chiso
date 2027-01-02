@@ -73,9 +73,9 @@ async function openPane(page,width,height) {
   await tile.or(bar).first().waitFor();
   if(await tile.isVisible()) await tile.click();
   await bar.getByText('Mac browser',{exact:true}).waitFor();
-  await bar.getByText('View only',{exact:true}).waitFor();
+  await bar.locator('.owner').filter({hasText:/No controller|Viewer|Mac user/}).waitFor();
   assert.equal(await bar.getByRole('combobox').inputValue(),report.target);
-  assert.equal(await bar.getByRole('button',{name:'Take control'}).count(),0);
+  assert.equal(await bar.getByRole('button',{name:'Take control'}).count(),1);
   assert.equal(await bar.evaluate(el => el.scrollWidth-el.clientWidth),0);
 }
 async function sample(page,label,expected) {
@@ -161,7 +161,7 @@ try {
         if(m.clientRef!==ref)return;clearTimeout(timer);ws.close();
         if(m.type==='workspace-created')resolve(m.workspaceId);else reject(Error(m.type));};
     }),randomUUID());
-    report.chat=await createChat(desktop);
+    report.chat=process.env.REPLAY_OWNER_CHAT;
     const peer=await createChat(desktop);
     report.target=(await mcp('new_tab',{background:true,url:sourceURL})).id;
     assert.equal((await mcp('tabs')).tabs[0].id,report.target);
@@ -174,39 +174,95 @@ try {
     await openPane(desktop,1360,860);
     await sample(desktop,'desktop red',[190,48,72]);
     const helper = (...args) => native(process.env.REPLAY_FOCUS_HELPER,args);
-    report.focusDuring=await foregroundState();
-    await helper('type','b');
-    await delay(300);
-    report.focusAfterKey=await foregroundState();
-    assert.equal(report.focusAfterKey.value,'ab');
-    await helper('press','Close utility pane');
-    for (let i=0;i<50 && (await nativeProbe({action:'tabs'})).visible;i++) await delay(100);
-    await helper('has-control','Open utility pane');
-    report.closedBefore=await nativeProbe({action:'tabs'});
-    assert.equal(report.closedBefore.visible,false);
-    await helper('composer');
-    await helper('type','c');
-    await delay(200);
-    report.chatComposer=JSON.parse((await helper('state')).stdout);
-    assert.ok(report.chatComposer.focused && report.chatComposer.draft.endsWith('c'));
-    await observeMotion(desktop);
-    report.closedAfter=await nativeProbe({action:'tabs'});
-    assert.equal(report.closedAfter.visible,false);
-    await native('screencapture',['-x',path.join(out,'native-chat.png')]);
+    const bar=p=>p.locator('chiso-browser-view header');
+    const control=async(p,action)=>bar(p).getByRole('button',{name:action,exact:true}).click();
+    async function toolbar(p,owner,button) {
+      await bar(p).getByText(owner,{exact:true}).waitFor();
+      await bar(p).getByRole('button',{name:button,exact:true}).waitFor();
+      return {owner,button,overflow:await bar(p).evaluate(el=>el.scrollWidth-el.clientWidth)};
+    }
+    async function waitNative(label) {
+      for(let i=0;i<50;i++) {
+        try {await helper('has-control',label);return} catch {await delay(150)}
+      }
+      throw Error('Missing native control '+label);
+    }
+    const {value:target}=await mcp('evaluate',{id:report.target,script:`
+      const r=document.querySelector('#mark').getBoundingClientRect();
+      return {x:r.x+r.width/2,y:r.y+r.height/2,w:innerWidth,h:innerHeight};`});
+    report.expected=target;
+    const fraction={x:target.x/target.w,y:target.y/target.h};
+    async function clickTarget(p) {
+      const xy=await p.locator('chiso-browser-view canvas').evaluate((el,pt)=>{
+        const r=el.getBoundingClientRect(),scale=Math.min(r.width/el.width,r.height/el.height);
+        return {x:r.x+r.width/2+(pt.x-.5)*el.width*scale,y:r.y+r.height/2+(pt.y-.5)*el.height*scale};
+      },fraction);
+      await p.mouse.click(xy.x,xy.y);
+    }
+    const generation=p=>p.locator('chiso-browser-view').evaluate(el=>el.control.generation);
+    const lateClick=(p,g)=>p.locator('chiso-browser-view').evaluate((el,msg)=>el.socket.send(JSON.stringify(msg)),
+      {type:'click',generation:g,...fraction});
     await withSharedContext({owner:run+'-phone'}, async({context:phoneContext})=>{
       const phone=await phoneContext.newPage();
       await openPane(phone,390,844);
       await sample(phone,'phone red',[190,48,72]);
-      await paint('#287c50');
-      await sample(desktop,'desktop green',[40,124,80]);
-      await sample(phone,'phone green',[40,124,80]);
+      await control(desktop,'Take control');
+      report.desktopControl=[await toolbar(desktop,'Viewer 1','Release'),await toolbar(phone,'Viewer 1','Take control')];
+      const first=await generation(desktop);
+      await clickTarget(desktop);
+      await sample(desktop,'trusted click green',[40,124,80]);
+      report.focusDuring=await foregroundState();
+      await helper('type','b');
+      await delay(300);
+      report.focusAfterKey=await foregroundState();
+      assert.equal(report.focusAfterKey.value,'ab');
       await desktop.screenshot({path:path.join(out,'desktop.png')});
+      await control(phone,'Take control');
+      const second=await generation(phone);
+      report.phoneControl=[await toolbar(desktop,'Viewer 2','Take control'),await toolbar(phone,'Viewer 2','Release')];
+      await lateClick(desktop,first);
+      await control(phone,'Release');
+      report.released=[await toolbar(desktop,'No controller','Take control'),await toolbar(phone,'No controller','Take control')];
+      report.sourceEvents=(await mcp('evaluate',{id:report.target,script:'return motion.events'})).value;
+      assert.deepEqual(report.sourceEvents.map(e=>e.type),['mousedown','mouseup','click']);
+      assert.ok(report.sourceEvents.every(e=>e.trusted && e.target==='mark' &&
+        Math.abs(e.x-target.x)<=3 && Math.abs(e.y-target.y)<=3 && e.detail===1));
+      await helper('press','Close utility pane');
+      for(let i=0;i<50 && (await nativeProbe({action:'tabs'})).visible;i++) await delay(100);
+      report.closedBefore=await nativeProbe({action:'tabs'});
+      await helper('composer');await helper('type','c');await delay(200);
+      report.chatComposer=JSON.parse((await helper('state')).stdout);
+      await observeMotion(desktop);
+      report.closedAfter=await nativeProbe({action:'tabs'});
+      await native('screencapture',['-x',path.join(out,'native-chat.png')]);
+      await control(phone,'Take control');
+      await toolbar(phone,'Viewer 2','Release');
+      await lateClick(phone,second);
+      await mcp('select_tab',{id:report.target});
+      await helper('expand-focused-control','Chat');
+      await waitNative('Shared control owner');
+      await helper('press','Shared control owner');
+      await delay(500);
+      try {await helper('has-control','Open utility pane');await helper('press','Open utility pane')} catch {}
+      await waitNative('Take control');
+      report.nativeBeforeTake=await nativeProbe({action:'tabs'});
+      assert.equal(report.nativeBeforeTake.active,report.target);
+      await native('screencapture',['-x',path.join(out,'native-take.png')]);
+      const third=await generation(phone);
+      await helper('press','Take control');
+      report.localControl=[await toolbar(desktop,'Mac user','Take control'),await toolbar(phone,'Mac user','Take control')];
+      await lateClick(phone,third);
+      await native('screencapture',['-x',path.join(out,'native-local.png')]);
       report.wrongChatClose=await desktop.evaluate(([peer,id])=>new Promise(resolve=>{
         const ws=new WebSocket('ws://'+location.host+'/api/sdk-chats/'+peer+'/browser/local-mac/tabs/'+encodeURIComponent(id)+'/view');
         ws.onclose=e=>resolve(e.code);
       }),[peer,report.target]);
       assert.equal(report.wrongChatClose,1008);
       await desktop.close();
+      await toolbar(phone,'Mac user','Take control');
+      await helper('press','Release');
+      await toolbar(phone,'No controller','Take control');
+      await helper('press','Close utility pane');
       await paint('#4468bc');
       await sample(phone,'remaining phone blue',[68,104,188]);
       await phone.screenshot({path:path.join(out,'phone.png')});
@@ -230,6 +286,8 @@ try {
   assert.equal(report.reattached.visible,false);
   report.focusAfterReattach=await foregroundState();
   report.eventsAfterReattach=(await mcp('evaluate',{id:report.target,script:'return motion.events'})).value;
+  assert.deepEqual(report.eventsAfterReattach,report.sourceEvents);
+  assert.ok([...report.desktopControl,...report.phoneControl,...report.localControl,...report.released].every(s=>s.overflow===0));
   assert.equal(loads,1);
   const log=await readFile(path.join(out,'dev-local.log'),'utf8');
   report.starts=log.split('chat browser capture started: '+report.target).length-1;

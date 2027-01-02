@@ -38,6 +38,7 @@ const browserViewRoute = "GET /api/sdk-chats/{id}/browser/{host}/tabs/{tab}/view
 // All subscribers reference one latest JPEG. Each viewer has at most one
 // unpainted frame on the wire and skips superseded frames on its next request.
 type tabCast struct {
+	mac     *macViewer
 	actions *pageActions // Chromium only
 	control tabControl
 	target  *chromedp.Target
@@ -299,7 +300,7 @@ func (s *Server) handleChatBrowserView(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancel(r.Context())
 	// Only sockets that negotiate control receive an identity for this capture.
 	var viewer uint64
-	if host == chromiumHostID && conn.Subprotocol() != "" {
+	if (host == chromiumHostID || cast.mac != nil) && conn.Subprotocol() != "" {
 		viewer = cast.control.newViewer()
 	}
 	// Includes JSON escaping for one bounded chunk of pasted text.
@@ -309,7 +310,13 @@ func (s *Server) handleChatBrowserView(w http.ResponseWriter, r *http.Request) {
 	go func() {
 		defer close(readerDone)
 		defer cancel()
-		defer cast.release(viewer)
+		defer func() {
+			if cast.mac != nil && viewer != 0 {
+				_ = cast.macCommand(context.Background(), viewer, "release", viewerInput{})
+				return
+			}
+			cast.release(viewer)
+		}()
 		cast.readViewer(ctx, conn, viewer, ready)
 	}()
 	defer func() { cancel(); <-readerDone }()
@@ -332,6 +339,23 @@ func (cast *tabCast) readViewer(ctx context.Context, conn *websocket.Conn, viewe
 		}
 		if viewer == 0 {
 			return
+		}
+		if cast.mac != nil {
+			action := string(msg)
+			var input viewerInput
+			if action != "take" && action != "release" {
+				if json.Unmarshal(msg, &input) != nil {
+					return
+				}
+				if input.Type != "click" {
+					continue
+				}
+				action = input.Type
+			}
+			if err := cast.macCommand(ctx, viewer, action, input); err != nil {
+				return
+			}
+			continue
 		}
 		switch string(msg) {
 		case "take":

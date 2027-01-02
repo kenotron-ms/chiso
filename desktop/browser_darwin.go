@@ -106,16 +106,17 @@ static void browserSnapshot(void* pointer, uint64_t requestID) {
 @interface ChisoUtilityBrowser : WKWebView {
 @public
     BOOL captureOnly;
+    BOOL viewerControlled;
     NSArray* appRegions;
     NSString* appLayerKey;
     ChisoBrowserShadowView* appShadows;
 }
 @end
 @implementation ChisoUtilityBrowser
-- (BOOL)acceptsFirstResponder { return !captureOnly && [super acceptsFirstResponder]; }
-- (BOOL)canBecomeKeyView { return !captureOnly && [super canBecomeKeyView]; }
-- (BOOL)isAccessibilityElement { return !captureOnly && [super isAccessibilityElement]; }
-- (NSArray*)accessibilityChildren { return captureOnly ? @[] : [super accessibilityChildren]; }
+- (BOOL)acceptsFirstResponder { return !captureOnly && !viewerControlled && [super acceptsFirstResponder]; }
+- (BOOL)canBecomeKeyView { return !captureOnly && !viewerControlled && [super canBecomeKeyView]; }
+- (BOOL)isAccessibilityElement { return !captureOnly && !viewerControlled && [super isAccessibilityElement]; }
+- (NSArray*)accessibilityChildren { return (captureOnly || viewerControlled) ? @[] : [super accessibilityChildren]; }
 - (NSView*)hitTest:(NSPoint)point {
     if (captureOnly) return nil;
     NSPoint local = [self convertPoint:point fromView:self.superview];
@@ -125,7 +126,24 @@ static void browserSnapshot(void* pointer, uint64_t requestID) {
         CGFloat radius = [region[@"radius"] doubleValue];
         if ([[NSBezierPath bezierPathWithRoundedRect:rect xRadius:radius yRadius:radius] containsPoint:local]) return nil;
     }
-    return [super hitTest:point];
+    NSView* hit = [super hitTest:point];
+    // Keep AppKit's local events off the WebKit responder chain while a
+    // viewer owns the tab. Toolbar exclusions and points outside still pass.
+    return viewerControlled && hit ? appShadows : hit;
+}
+- (BOOL)clickAtX:(double)x y:(double)y {
+    if (!viewerControlled || !self.window || NSIsEmptyRect(self.bounds)) return NO;
+    NSPoint point = NSMakePoint(x * NSWidth(self.bounds), (self.isFlipped ? y : 1-y) * NSHeight(self.bounds));
+    NSPoint location = [self convertPoint:point toView:nil];
+    NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+    NSEvent* down = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDown location:location modifierFlags:0
+        timestamp:now windowNumber:self.window.windowNumber context:nil eventNumber:1 clickCount:1 pressure:1];
+    NSEvent* up = [NSEvent mouseEventWithType:NSEventTypeLeftMouseUp location:location modifierFlags:0
+        timestamp:now windowNumber:self.window.windowNumber context:nil eventNumber:2 clickCount:1 pressure:0];
+    if (!down || !up) return NO;
+    [super mouseDown:down];
+    [super mouseUp:up];
+    return YES;
 }
 - (void)dealloc {
     [appRegions release]; [appLayerKey release];
@@ -231,8 +249,18 @@ static void browserRemove(void* pointer) {
     [browser release];
 }
 
-static void browserShow(void* pointer, bool show, bool capturing) {
+static bool browserPrimaryClick(void* pointer, double x, double y) {
+    return [(ChisoUtilityBrowser*)pointer clickAtX:x y:y];
+}
+
+static void browserShow(void* pointer, bool show, bool capturing, bool controlled) {
     ChisoUtilityBrowser* browser = (ChisoUtilityBrowser*)pointer;
+    if (controlled && !browser->viewerControlled) {
+        NSResponder* responder = browser.window.firstResponder;
+        if ([responder isKindOfClass:[NSView class]] && [(NSView*)responder isDescendantOf:browser])
+            [browser.window makeFirstResponder:nil];
+    }
+    browser->viewerControlled = controlled;
     if (!show && !browser.hidden && !browser->captureOnly) {
         // Yield the key view when a locally visible tab leaves the pane.
         browser.hidden = YES;
@@ -355,7 +383,14 @@ func (c *Companion) browserScreenshot(id string) (string, error) {
 	}
 }
 
+func (tab *browserTab) primaryClick(x, y float64) bool {
+	var sent bool
+	application.InvokeSync(func() { sent = bool(C.browserPrimaryClick(tab.view, C.double(x), C.double(y))) })
+	return sent
+}
+
 type browserTab struct {
+	control  browserViewerControl
 	captures int
 	id       string
 	view     unsafe.Pointer
@@ -423,7 +458,7 @@ func (c *Companion) browserLayout() {
 		defer C.free(unsafe.Pointer(geometry))
 		for _, tab := range tabs {
 			show := visible && tab.started && tab.id == active && rect.Width > 0 && rect.Height > 0
-			C.browserShow(tab.view, C.bool(show), C.bool(tab.captures > 0))
+			C.browserShow(tab.view, C.bool(show), C.bool(tab.captures > 0), C.bool(tab.control.Controller != 0))
 			if rect.Width > 0 && rect.Height > 0 {
 				C.browserFrame(tab.view, window.NativeWindow(), C.double(rect.X), C.double(rect.Y), C.double(rect.Width), C.double(rect.Height))
 				if show {
@@ -520,11 +555,13 @@ func (c *Companion) browserAction(id string, action string, address string) erro
 }
 
 type browserTabState struct {
-	ID           string `json:"id"`
-	URL          string `json:"url"`
-	Title        string `json:"title"`
-	CanGoBack    bool   `json:"canGoBack"`
-	CanGoForward bool   `json:"canGoForward"`
+	CanClick     bool                 `json:"canClick"`
+	Control      browserViewerControl `json:"control"`
+	ID           string               `json:"id"`
+	URL          string               `json:"url"`
+	Title        string               `json:"title"`
+	CanGoBack    bool                 `json:"canGoBack"`
+	CanGoForward bool                 `json:"canGoForward"`
 }
 
 func (c *Companion) browserState() (string, []browserTabState) {
@@ -539,7 +576,7 @@ func (c *Companion) browserState() (string, []browserTabState) {
 	application.InvokeSync(func() {
 		for _, tab := range tabs {
 			urlValue, titleValue := C.browserURL(tab.view), C.browserTitle(tab.view)
-			states = append(states, browserTabState{ID: tab.id, URL: C.GoString(urlValue), Title: C.GoString(titleValue), CanGoBack: bool(C.browserCanGoBack(tab.view)), CanGoForward: bool(C.browserCanGoForward(tab.view))})
+			states = append(states, browserTabState{CanClick: true, Control: tab.control, ID: tab.id, URL: C.GoString(urlValue), Title: C.GoString(titleValue), CanGoBack: bool(C.browserCanGoBack(tab.view)), CanGoForward: bool(C.browserCanGoForward(tab.view))})
 			C.free(unsafe.Pointer(urlValue))
 			C.free(unsafe.Pointer(titleValue))
 		}

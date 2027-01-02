@@ -84,6 +84,7 @@ func (c *Companion) startBrowserControl() error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /tabs", c.handleBrowserControlTabs)
 	mux.HandleFunc("POST /capture", c.handleBrowserCapture)
+	mux.HandleFunc("POST /viewer", c.handleBrowserViewer)
 	mux.HandleFunc("POST /action", c.handleBrowserControlAction)
 	server := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	c.mu.Lock()
@@ -144,7 +145,17 @@ func (c *Companion) handleBrowserCapture(w http.ResponseWriter, r *http.Request)
 	c.bridgeMu.Lock()
 	c.mu.Lock()
 	tab := c.browserTabs[id]
+	lease := r.URL.Query().Get("lease")
+	if tab != nil && lease != "" && tab.control.lease != "" {
+		c.mu.Unlock()
+		c.bridgeMu.Unlock()
+		http.Error(w, "Capture busy", 409)
+		return
+	}
 	if tab != nil {
+		if lease != "" {
+			tab.control.lease = lease
+		}
 		tab.captures++
 	}
 	c.mu.Unlock()
@@ -160,6 +171,12 @@ func (c *Companion) handleBrowserCapture(w http.ResponseWriter, r *http.Request)
 		defer c.bridgeMu.Unlock()
 		c.mu.Lock()
 		tab.captures--
+		if lease != "" && tab.control.lease == lease {
+			tab.control.lease = ""
+			if !tab.control.Local {
+				tab.control.set(0, false)
+			}
+		}
 		c.mu.Unlock()
 		c.browserLayout()
 	}()
@@ -235,6 +252,14 @@ func (c *Companion) runBrowserControl(command browserControlCommand) (any, error
 	if !found {
 		return nil, errors.New("native browser tab not found")
 	}
+	tab := c.browserTabs[id]
+	if tab.control.Controller != 0 || tab.control.Local {
+		switch command.Action {
+		case "screenshot", "inspect", "select_tab":
+		default:
+			return nil, errors.New("Release browser control first")
+		}
+	}
 	if command.Action == "evaluate" {
 		if command.Ref != "" || command.Selector != "" {
 			return nil, errors.New("evaluate does not accept ref or selector")
@@ -289,7 +314,7 @@ func (c *Companion) runBrowserControl(command browserControlCommand) (any, error
 		if len(data) > 1800000 {
 			return nil, errors.New("screenshot too large")
 		}
-		return map[string]string{"mimeType": "image/jpeg", "data": data}, nil
+		return map[string]any{"mimeType": "image/jpeg", "data": data, "control": tab.control}, nil
 	case "inspect", "click", "type", "key", "scroll":
 		if command.Action == "type" && command.Text == "" {
 			return nil, errors.New("text is required")

@@ -25,6 +25,11 @@ export function documentHTML(marker) {
       paint(++motion.count);
       requestAnimationFrame(frame);
     }
+    document.querySelector('#mark').onclick=e=>{
+      e.currentTarget.textContent=String(1+Number(e.currentTarget.dataset.count||0));
+      e.currentTarget.dataset.count=e.currentTarget.textContent;
+      document.documentElement.style.background='#287c50';
+    };
     paint(0);
     requestAnimationFrame(frame);
     for(const type of ['mousedown','mouseup','click']) {

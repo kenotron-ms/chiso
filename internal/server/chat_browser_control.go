@@ -16,6 +16,7 @@ import (
 type tabControl struct {
 	mu            sync.Mutex
 	viewers       uint64
+	local         bool
 	owner         uint64
 	generation    uint64
 	changed       chan struct{}
@@ -27,6 +28,7 @@ type tabControl struct {
 }
 
 type viewerState struct {
+	Local      bool   `json:"local,omitempty"`
 	Viewer     uint64 `json:"viewer"`
 	Controller uint64 `json:"controller"`
 	Generation uint64 `json:"generation"`
@@ -42,7 +44,7 @@ func (c *tabControl) newViewer() uint64 {
 func (c *tabControl) snapshot(viewer uint64) (viewerState, <-chan struct{}) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return viewerState{viewer, c.owner, c.generation}, c.changed
+	return viewerState{Viewer: viewer, Controller: c.owner, Generation: c.generation, Local: c.local}, c.changed
 }
 
 func (c *tabControl) setLocked(owner uint64) {
