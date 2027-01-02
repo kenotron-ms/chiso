@@ -241,3 +241,11 @@ Intel Mac candidate `e7920dd3` delivered trusted clicks to TL, TR, BL and BR at 
 The passive desktop fitted the phone frame at 400.5 × 754.79 in a 400.5 × 794 pane. Its stale 601 × 441 resize left the phone layout intact. The focused native field received the helper-posted `b` with zero blur events. Snapshot requests held at 118 over 1.8 seconds after disconnect. A fresh CLI viewer recovered the same tab, marker and two-line draft ending in `你!` after one document request. During the later local selection and takeover sequence, WebKit also reported an intermediate 390 × 734 layout. The twelve corner measurements cover the three tabled sizes. Phone dimensions were emulated. [Inspected artifact](https://github.com/kenotron-ms/chiso/actions/runs/53320542846/artifacts/18475956238)
 
 The Linux regression decoded 1024 × 1024 at 512 × 512 CSS and DPR 2, delivered twelve edits once each, hit all four resized corners and preserved the draft across reconnect. Go build, Go vet and frontend check:fast passed. Remote host discovery remains open.
+
+### Browser discovery over SSH
+
+At `eebb34a4`, the home browser connected to a disposable Debian SSH peer running the candidate and created a chat there. Reading that chat through the configured SSH route returned HTTP 200 and the peer's project path. Stdio MCP on the peer reported `canCreate: true` for `local-chromium`, created one tab and listed it under the same chat ID. The static document loaded once.
+
+Requesting that chat's browser listing through the same route returned **403 Chat unavailable**. The peer's `chat-connect` helper authenticates forwarded requests with a local bearer. The browser handler admits same-origin human requests or chat-scoped local automation, and rejects this authenticated bridge request. Discovery stopped before the home viewer could obtain a tab ID or request a frame.
+
+After the home browser disconnected the machine, listing returned **409 remote host is not connected**. A fresh Playwright CLI viewer confirmed the same response. Peer MCP still listed the original tab ID. The next change to qualify is read-only discovery through the authenticated SSH chat bridge, preserving machine, chat, browser host and tab identity. Streaming over that route remains unmeasured.
