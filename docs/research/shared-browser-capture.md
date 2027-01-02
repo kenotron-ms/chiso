@@ -1,5 +1,23 @@
 # Capture and input for a shared browser tab
 
+## Candidate at `59a88301`
+
+**Sustained 60 fps failed qualification.** The chat Browser utility missed source frames in three 30-second Linux runs over loopback. A scrolling page numbered every source animation frame in visible pixels. The source viewport, decoded JPEG and fully visible viewer canvas were each 1280 × 800 at DPR 1.
+
+| Run | Source IDs | IDs drawn | Missing | Matched IDs per source second | p95 between canvas changes | Longest hold |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 1,799 | 1,664 | 135 | 51–57 | 25.2 ms | 89.7 ms |
+| 2 | 1,799 | 1,660 | 139 | 49–56 | 27.0 ms | 88.5 ms |
+| 3 | 1,800 | 1,667 | 133 | 53–56 | 25.7 ms | 91.1 ms |
+
+Each run used a fresh chat, managed Chrome 152 tab, sessiond workspace and leased headless Chromium 156 viewer on the same Intel i7-8700K Linux host. The viewer read one counter band per canvas draw, adding a median 0.7 ms of readback in each run. Four seconds of warmup and at least 1.5 seconds of drain surrounded the measured interval. The first run drew one ID out of order, the second drew two, and the third drew none out of order. All three runs had zero repeated IDs within the matched range. Direct rendering of the same page validated the reader against the live counter and three compositor screenshots per run. The headless viewer had no task-owned scanout or camera. Physical refresh rate and presented frame IDs remain unmeasured.
+
+The implementation keeps the live document on its source host. Local and SSH viewers share the owning chat and tab ID with MCP. The earlier functional verification covered passive fit, viewer takeover, editing, resized corner input, cleanup and retained drafts. Two defects remain on this candidate. MCP can close a Chromium tab under human control, and a page-handled 46 CSS-pixel wheel gesture moved only 12 CSS pixels at DPR 2.
+
+On the same candidate, Intel Mac CI retained the WKWebView through reattachment with one document load. With the local pane closed it recorded 150 source callbacks and 19 distinct viewer values, including the initial image, in 5.011 seconds. The three sustained native runs are outstanding. The reconstruction had prior evaluator exposure to the final design. [Native verification artifact](https://github.com/kenotron-ms/chiso/actions/runs/53326449438/artifacts/18477412569)
+
+## Initial capture comparison
+
 Use a CDP screencast for a live Chromium source. A change made by the source alone appeared in the passive viewer within the probe's 500 ms observation window. The on-demand screenshot viewer still showed the previous color at that point and caught up on its next request. Both approaches delivered printable keystrokes and clicks to the source document. [CDP Page](https://chromedevtools.github.io/devtools-protocol/tot/Page/) · [CDP Input](https://chromedevtools.github.io/devtools-protocol/tot/Input/) · [Playwright screenshots](https://playwright.dev/docs/screenshots)
 
 ## What ran
