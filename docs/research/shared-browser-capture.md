@@ -49,3 +49,11 @@ On isolated dev-local port 8341, MCP created a tab with a button counter and an 
 The phone incremented the counter after the former controller disconnected. Explicit release cleared both toolbars. Closing the phone while it held control returned the desktop to No controller. The final disconnect stopped capture. A replacement viewer found the same target and draft, and a separate Playwright CLI lease acquired control and clicked again. The source received six trusted clicks and served the document once. A viewer from a second chat received close code 1008.
 
 Go build, Go vet and frontend check:fast passed. The fixture used dev-local authentication, real sessiond and an inert inference sidecar. This slice covers primary clicks at a fixed source size. Keyboard, composition, selection, wheel, source resize, remote hosts and native Mac input remain open.
+
+## Pointer selection and wheel input
+
+The local Chromium viewer forwards primary pointer down, move and up from the fitted image. The server owns the button state and checks the socket and control generation for every input. Before handing off a held pointer, it cancels native dragging and releases the button outside the viewport. Wheel distances scale with the fitted image. A viewer can still use the earlier single-click message.
+
+Two real viewers at 1360 × 860 and 390 × 844 opened the same MCP-created tab on dev-local port 8341. Dragging selected “Select these exact words” through mouseup. A 120 px viewer wheel delta scrolled the source element from 0 to 185 CSS pixels. Taking control during a drag produced a source pointerup, then a move with zero buttons from the successor. Late messages from the former owner produced zero source events. Reacquiring control also rejected input from that viewer’s earlier generation.
+
+A mouse click and an emulated touch tap each advanced the source counter once. Canceling a touch over the button left the counter unchanged. Loss of pointer capture, explicit release and controller disconnect each cleared the source button. Reattachment retained the tab and draft across three capture starts and stops with one document load. This pass exercised Linux Chromium at a fixed source size. Keyboard, IME, paste, source resizing, remote hosts and native Mac input still need qualification.

@@ -9,14 +9,14 @@ import (
 	"github.com/chromedp/cdproto/input"
 )
 
-// This lock orders takeover and disconnect against the complete press/release
-// pair. Frame capture and other tabs do not wait for a click.
+// The controller lock orders input and button cleanup against ownership changes.
 type tabControl struct {
 	mu         sync.Mutex
 	viewers    uint64
 	owner      uint64
 	generation uint64
 	changed    chan struct{}
+	held       bool
 }
 
 type viewerState struct {
@@ -48,61 +48,138 @@ func (c *tabControl) setLocked(owner uint64) {
 	c.changed = make(chan struct{})
 }
 
-func (c *tabControl) take(viewer uint64) {
+func (cast *tabCast) take(viewer uint64) error {
+	c := &cast.control
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.setLocked(viewer)
+	if c.owner != viewer {
+		if err := cast.cancelPointerLocked(); err != nil {
+			return err
+		}
+		c.setLocked(viewer)
+	}
+	return nil
 }
 
-func (c *tabControl) release(viewer uint64) {
+func (cast *tabCast) release(viewer uint64) {
+	c := &cast.control
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.owner == viewer {
+	if c.owner == viewer && viewer != 0 {
+		// If CDP fails, keep held set. The next take must clean up first.
+		_ = cast.cancelPointerLocked()
 		c.setLocked(0)
 	}
 }
 
-type viewerClick struct {
+type viewerInput struct {
 	Type       string   `json:"type"`
 	Generation uint64   `json:"generation"`
 	X          *float64 `json:"x"`
 	Y          *float64 `json:"y"`
+	DeltaX     float64  `json:"deltaX"`
+	DeltaY     float64  `json:"deltaY"`
 }
 
-func (cast *tabCast) click(ctx context.Context, viewer uint64, click viewerClick) error {
+// Finish admitted input independently of the viewer socket's lifetime.
+func (cast *tabCast) dispatch(event input.DispatchMouseEventParams) error {
+	call, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if event.Type == input.DispatchMouseEventTypeMouseWheel {
+		// Chromium requires both deltas, including zero for a single-axis wheel.
+		type wheelParams struct {
+			input.DispatchMouseEventParams
+			XDelta float64 `json:"deltaX"`
+			YDelta float64 `json:"deltaY"`
+		}
+		cmd := cdp.Command[wheelParams, cdp.Empty]{Method: input.CommandDispatchMouseEvent}
+		_, err := cdp.Call(call, cast.target, cmd, wheelParams{event, event.DeltaX, event.DeltaY})
+		return err
+	}
+	_, err := cdp.Call(call, cast.target, input.DispatchMouseEvent, event)
+	return err
+}
+
+func (cast *tabCast) cancelPointerLocked() error {
+	if !cast.control.held {
+		return nil
+	}
+	// A drag of selected text may have started native HTML drag-and-drop.
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if _, err := cdp.Call(ctx, cast.target, input.CancelDragging, cdp.Empty{}); err != nil {
+		return err
+	}
+	// Release outside the document without completing a tap on the last target.
+	err := cast.dispatch(input.DispatchMouseEventParams{
+		Type: input.DispatchMouseEventTypeMouseReleased, Button: input.MouseButtonLeft, X: -1, Y: -1,
+	})
+	if err == nil {
+		cast.control.held = false
+	}
+	return err
+}
+
+func (cast *tabCast) handleInput(ctx context.Context, viewer uint64, msg viewerInput) error {
 	c := &cast.control
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if ctx.Err() != nil || c.owner != viewer || c.generation != click.Generation {
+	if ctx.Err() != nil || c.owner != viewer || c.generation != msg.Generation {
 		return nil
 	}
-	x, y := *click.X, *click.Y
-	if x < 0 || x >= 1 || y < 0 || y >= 1 {
+	if msg.Type == "cancel" {
+		return cast.cancelPointerLocked()
+	}
+	if msg.X == nil || msg.Y == nil || *msg.X < 0 || *msg.X >= 1 || *msg.Y < 0 || *msg.Y >= 1 {
 		return nil
 	}
 	cast.mu.Lock()
-	geometry := cast.geometry
+	g := cast.geometry
 	cast.mu.Unlock()
-	if geometry == nil || geometry.PageScaleFactor <= 0 {
+	if g == nil || g.PageScaleFactor <= 0 {
 		return nil
 	}
-	event := input.DispatchMouseEventParams{
-		Type:   input.DispatchMouseEventTypeMousePressed,
-		Button: input.MouseButtonLeft, Buttons: 1, ClickCount: 1,
-		X: x * geometry.DeviceWidth / geometry.PageScaleFactor,
-		Y: (y*geometry.DeviceHeight - geometry.OffsetTop) / geometry.PageScaleFactor,
-	}
+	width, height := g.DeviceWidth/g.PageScaleFactor, g.DeviceHeight/g.PageScaleFactor
+	event := input.DispatchMouseEventParams{X: *msg.X * width, Y: *msg.Y*height - g.OffsetTop/g.PageScaleFactor}
 	if event.Y < 0 {
 		return nil
 	}
-	// A viewer may leave between press and release. Finish the admitted pair.
-	call, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
-	defer cancel()
-	if _, err := cdp.Call(call, cast.target, input.DispatchMouseEvent, event); err != nil {
-		return err
+	if c.held {
+		event.Buttons = 1
 	}
-	event.Type = input.DispatchMouseEventTypeMouseReleased
-	event.Buttons = 0
-	_, err := cdp.Call(call, cast.target, input.DispatchMouseEvent, event)
-	return err
+	switch msg.Type {
+	case "down", "click":
+		if c.held {
+			return nil
+		}
+		event.Type = input.DispatchMouseEventTypeMousePressed
+		event.Button, event.Buttons, event.ClickCount = input.MouseButtonLeft, 1, 1
+		c.held = true
+		if err := cast.dispatch(event); err != nil || msg.Type == "down" {
+			return err
+		}
+		fallthrough // Older viewers send a complete click in one message.
+	case "up":
+		if !c.held {
+			return nil
+		}
+		event.Type = input.DispatchMouseEventTypeMouseReleased
+		event.Button, event.Buttons, event.ClickCount = input.MouseButtonLeft, 0, 1
+		if err := cast.dispatch(event); err != nil {
+			return err
+		}
+		c.held = false
+		return nil
+	case "move":
+		event.Type = input.DispatchMouseEventTypeMouseMoved
+		if c.held {
+			event.Button = input.MouseButtonLeft
+		}
+	case "wheel":
+		event.Type = input.DispatchMouseEventTypeMouseWheel
+		event.DeltaX, event.DeltaY = msg.DeltaX*width, msg.DeltaY*height
+	default:
+		return nil
+	}
+	return cast.dispatch(event)
 }

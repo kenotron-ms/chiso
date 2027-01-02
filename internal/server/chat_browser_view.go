@@ -194,7 +194,7 @@ func (s *Server) handleChatBrowserView(w http.ResponseWriter, r *http.Request) {
 	go func() {
 		defer close(readerDone)
 		defer cancel()
-		defer cast.control.release(viewer)
+		defer cast.release(viewer)
 		cast.readViewer(ctx, conn, viewer, ready)
 	}()
 	defer func() { cancel(); <-readerDone }()
@@ -220,15 +220,17 @@ func (cast *tabCast) readViewer(ctx context.Context, conn *websocket.Conn, viewe
 		}
 		switch string(msg) {
 		case "take":
-			cast.control.take(viewer)
-		case "release":
-			cast.control.release(viewer)
-		default:
-			var click viewerClick
-			if json.Unmarshal(msg, &click) != nil || click.Type != "click" || click.X == nil || click.Y == nil {
+			if err := cast.take(viewer); err != nil {
 				return
 			}
-			if err := cast.click(ctx, viewer, click); err != nil {
+		case "release":
+			cast.release(viewer)
+		default:
+			var msgInput viewerInput
+			if json.Unmarshal(msg, &msgInput) != nil {
+				return
+			}
+			if err := cast.handleInput(ctx, viewer, msgInput); err != nil {
 				return
 			}
 		}

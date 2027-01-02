@@ -18,6 +18,7 @@ export class ChisoBrowserView extends LitElement {
   @state() private tabs: ViewTab[] = [];
   @state() private status = 'Loading tabs…';
   @state() private control?: ViewerControl;
+  private activePointer?: number;
   private request?: AbortController;
   private socket?: WebSocket;
   private retry?: number;
@@ -30,22 +31,26 @@ export class ChisoBrowserView extends LitElement {
     .owner { color:var(--ui-text); }
     .viewport { display:grid; flex:1; min-height:0; min-width:0; place-items:center; overflow:hidden; }
     canvas { grid-area:1 / 1; width:100%; height:100%; min-height:0; min-width:0; object-fit:contain; }
+    canvas[controlled] { touch-action:none; user-select:none; }
     canvas[hidden] { display:none; }
     [role=status] { grid-area:1 / 1; color:var(--ui-text-muted); }
   `;
 
   override connectedCallback() {
     super.connectedCallback();
+    window.addEventListener('blur', this.cancelPointer);
     void this.updateComplete.then(() => { if (this.isConnected) void this.refresh(); });
   }
 
   override disconnectedCallback() {
+    window.removeEventListener('blur', this.cancelPointer);
     this.request?.abort();
     this.disconnect();
     super.disconnectedCallback();
   }
 
   private disconnect() {
+    this.clearPointer();
     this.control = undefined;
     clearTimeout(this.retry);
     this.socket?.close();
@@ -90,7 +95,9 @@ export class ChisoBrowserView extends LitElement {
       try {
         if (this.socket !== socket) return;
         if (typeof data === 'string') {
-          this.control = JSON.parse(data) as ViewerControl;
+          const next = JSON.parse(data) as ViewerControl;
+          if (this.control?.generation !== next.generation) this.clearPointer();
+          this.control = next;
           return;
         }
         const image = await createImageBitmap(data);
@@ -107,6 +114,7 @@ export class ChisoBrowserView extends LitElement {
     };
     socket.onclose = event => {
       if (this.socket !== socket) return;
+      this.clearPointer();
       this.socket = undefined;
       this.control = undefined;
       this.status = event.code === 1008 ? 'Tab closed' : 'Reconnecting…';
@@ -124,8 +132,26 @@ export class ChisoBrowserView extends LitElement {
     }
   }
 
-  private clickPage(event: MouseEvent) {
-    if (!this.hasControl || !this.control || this.socket?.readyState !== WebSocket.OPEN || event.button !== 0) return;
+  private clearPointer() {
+    const id = this.activePointer;
+    this.activePointer = undefined;
+    const canvas = this.renderRoot.querySelector('canvas');
+    if (id !== undefined && canvas?.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+  }
+
+  private sendInput(type:string, data:Record<string,number> = {}) {
+    if (this.hasControl && this.socket?.readyState === WebSocket.OPEN) {
+      this.socket.send(JSON.stringify({type, generation:this.control!.generation, ...data}));
+    }
+  }
+
+  private cancelPointer = () => {
+    if (this.activePointer === undefined) return;
+    this.clearPointer();
+    this.sendInput('cancel');
+  };
+
+  private framePoint(event:MouseEvent) {
     const canvas = event.currentTarget as HTMLCanvasElement;
     const box = canvas.getBoundingClientRect();
     const scale = Math.min(box.width / canvas.width, box.height / canvas.height);
@@ -134,9 +160,55 @@ export class ChisoBrowserView extends LitElement {
     const height = canvas.height * scale;
     const x = (event.clientX - box.left - (box.width - width) / 2) / width;
     const y = (event.clientY - box.top - (box.height - height) / 2) / height;
-    if (x >= 0 && x < 1 && y >= 0 && y < 1) {
-      this.socket.send(JSON.stringify({type:'click', generation:this.control.generation, x, y}));
+    return {x,y,width,height,inside:x >= 0 && x < 1 && y >= 0 && y < 1};
+  }
+
+  private pointer(event:PointerEvent) {
+    if (!this.hasControl || !event.isPrimary) return;
+    const active = this.activePointer === event.pointerId;
+    if (this.activePointer !== undefined && !active) return;
+    if (event.type === 'pointercancel' || event.type === 'lostpointercapture') {
+      if (active) this.cancelPointer();
+      return;
     }
+    const point = this.framePoint(event);
+    if (!point) {
+      if (active) this.cancelPointer();
+      return;
+    }
+    const {x,y,inside} = point;
+    switch (event.type) {
+      case 'pointerdown':
+        if (active || !inside || event.button !== 0) return;
+        (event.currentTarget as HTMLCanvasElement).setPointerCapture(event.pointerId);
+        this.activePointer = event.pointerId;
+        this.sendInput('down', {x,y});
+        break;
+      case 'pointermove':
+        if (!inside && !active) return;
+        if (active && !(event.buttons & 1)) { this.cancelPointer(); return; }
+        // Keep selecting to the nearest edge while dragging through a letterbox.
+        this.sendInput('move', {x:Math.max(0,Math.min(1-Number.EPSILON,x)), y:Math.max(0,Math.min(1-Number.EPSILON,y))});
+        break;
+      case 'pointerup':
+        if (!active) return;
+        this.clearPointer();
+        if (inside) this.sendInput('up', {x,y});
+        else this.sendInput('cancel');
+        break;
+    }
+    event.preventDefault();
+  }
+
+  private wheel(event:WheelEvent) {
+    if (!this.hasControl) return;
+    const point = this.framePoint(event);
+    if (!point?.inside) return;
+    event.preventDefault();
+    const {x,y,width,height} = point;
+    const page = event.deltaMode === WheelEvent.DOM_DELTA_PAGE;
+    const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1;
+    this.sendInput('wheel', {x,y, deltaX:event.deltaX * (page ? 1 : unit/width), deltaY:event.deltaY * (page ? 1 : unit/height)});
   }
 
   override render() {
@@ -153,7 +225,9 @@ export class ChisoBrowserView extends LitElement {
         </span>
         <chiso-ui-button size="small" ?disabled=${!this.control} @click=${this.toggleControl}>${this.hasControl ? 'Release' : 'Take control'}</chiso-ui-button>` : nothing}
       <chiso-ui-button icon-only variant="quiet" size="small" accessible-label="Refresh tabs" @click=${this.refresh}>${icon(RefreshCw, {size:16})}</chiso-ui-button>
-    </header><div class="viewport"><canvas @click=${this.clickPage} ?hidden=${!!this.status} aria-label="Shared browser page"></canvas>
+    </header><div class="viewport"><canvas ?controlled=${this.hasControl}
+      @pointerdown=${this.pointer} @pointermove=${this.pointer} @pointerup=${this.pointer}
+      @pointercancel=${this.pointer} @lostpointercapture=${this.pointer} @wheel=${this.wheel} ?hidden=${!!this.status} aria-label="Shared browser page"></canvas>
       ${this.status ? html`<span role="status">${this.status}</span>` : nothing}</div>`;
   }
 }
