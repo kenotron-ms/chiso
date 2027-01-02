@@ -39,6 +39,8 @@ export class ChisoRemoteBrowser extends LitElement {
  override render(){const problem=this.error||this.room?.error||'';return html`<style>
  chiso-remote-browser{display:flex;position:relative;flex:1;height:100%;width:100%;min-height:0;min-width:0;overflow:hidden;background:var(--ui-surface-raised,var(--ui-surface-base));}
  chiso-remote-browser .browser-remote-surface{position:absolute;inset:0;overflow:hidden;}
+ /* noVNC renders pixels; Chiso owns the pointer in both viewing modes. */
+ chiso-remote-browser .browser-remote-surface canvas{cursor:default !important;}
  chiso-remote-browser .browser-remote-wait{position:absolute;inset:0;display:grid;place-items:center;background:var(--ui-surface-base);color:var(--ui-text-muted);font-size:var(--ui-text-sm);pointer-events:auto;}
  chiso-remote-browser .browser-remote-error{position:absolute;inset:0;display:flex;flex-direction:column;gap:var(--ui-space-5);justify-content:center;align-items:center;background:var(--ui-surface-base);font-size:var(--ui-text-sm);}
  </style><div class="browser-remote-surface"></div>${(!this.connected||!this.room?.ready)&&!problem?html`<div class="browser-remote-wait" role="status">Working…</div>`:nothing}${problem?html`<div class="browser-remote-error"><span>${problem}</span><chiso-ui-button size="small" @click=${()=>{this.disposeConnection();this.error='';void this.connect();}}>Reconnect</chiso-ui-button></div>`:nothing}`;}
