@@ -1,10 +1,25 @@
 # Software delivery through native chats
 
-`chiso factory` carries a software request across separate planning, research,
+`chiso factory` carries a software request across separate investigation, planning, research,
 implementation and verification chats. It ships in the Chiso executable and uses
 the configured native harness. Each attempt has a stable chat identity. A final
 verifier evaluates the clean candidate against every requirement before the run
 can complete.
+
+Before choosing an implementation, every run investigates whether an existing
+solution can satisfy the request. It inspects reusable project and harness
+capabilities, searches external sources, compares relevant products, services,
+libraries and tools, and records a **reuse**, **adapt** or **build** recommendation.
+The result includes inspected sources, requirement gaps, integration effort,
+licensing and operating constraints, with unknowns stated explicitly. A small
+change needs only a proportionate investigation. No arbitrary number of options
+is required, but finding none requires a recorded explanation of the search.
+
+This is a required controller step. Planning and implementation cannot skip it.
+The investigation must leave source unchanged. Missing or incomplete structured
+findings block the run; the final verifier also checks the substance of the
+recommendation. An investigation report is evidence to assess, not proof that
+every relevant solution was found. It grants no purchase or installation authority.
 
 An agent can prepare the contract and start the factory during an ordinary chat.
 The person supplies the desired outcome and delivery authority. The agent keeps
@@ -32,6 +47,17 @@ The brief carries the accepted scope and delivery contract. For a request that
 includes publication, retain the project's required review, merge, release and
 artifact checks in the requirements. Existing skills and `AGENTS.md` remain
 available to each native chat. The harness uses its normal configured model.
+
+Customize the outcome, preferred dependencies, quality bar and delivery limits in
+the request or project instructions. The agent translates those choices into the
+contract. `workspace`, `brief`, `requirements`, `harness` and `maxAttempts` are the
+current contract fields. There are no configurable stage prompts, per-stage model
+overrides, cost budgets or factory settings UI in this version.
+
+Factory state is currently separate from Work records. Attempts are ordinary
+native chats; `factory status` returns their IDs, state and reported evidence as
+JSON. There is no automatic Work association or integrated factory activity view.
+Work and goals retain their existing independent lifecycles.
 
 ```bash
 chiso factory start --spec /absolute/path/contract.json --state /absolute/path/run
@@ -71,6 +97,9 @@ The state directory contains the contract, chat IDs, prompts and reported eviden
 Keep it private and outside git. The operating system releases the controller lock
 after a crash. Only one controller can write a run at a time. Attempt limits include
 planning turns and produce an inspectable blocked result when exhausted.
+The initial investigation also consumes an attempt. An unfinished run from an
+older version reconciles its existing worker first, then investigates before
+dispatching further work. Completed runs stay completed.
 The limit prevents new dispatches. Verification from the final permitted attempt
 can still complete the run.
 
