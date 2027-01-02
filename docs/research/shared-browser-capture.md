@@ -81,3 +81,11 @@ On dev-local port 8341, two real Chromium viewers shared one MCP-created tab. Ea
 After takeover, resizing the passive desktop to 471 × 814 left the source at 390 × 763. The desktop and phone had zero horizontal overflow. Closing both viewers stopped capture. The replacement found the same target ID, document title and typed draft `One live document`. A separately leased Playwright CLI viewer acquired control and hit the lower-right target. The source served one document throughout.
 
 The fresh Linux verification used a real sessiond and an inert inference fixture. It exercised a phone-width Chromium viewport. Real Mac capture and remote-host behavior remain open.
+
+## Creating a tab from the shared browser toolbar
+
+New tab appears when the chat's listing advertises creation. Opening an address sends `new_tab` to the listed host. The viewer selects the returned tab and connects passively. Canceling address entry keeps the current tab selected.
+
+On Linux dev-local port 8341, the desktop opened one URL from an empty toolbar and a second from the populated toolbar. MCP listed both returned IDs under the same chat and host. The 390 px viewer switched between the two pages, showing their distinct green and purple backgrounds with “No controller” in the toolbar. Each URL received one document request. The desktop toolbar measured 501 px and the phone toolbar measured 390 px, with zero horizontal overflow during address entry and viewing.
+
+A rejected FTP address left MCP's list empty. A fresh dev-local instance with a missing Chromium executable reported `canCreate: false`; both browser leases saw “Browser unavailable” with zero New tab buttons in the browser toolbar. These runs used a real sessiond, an inert inference sidecar and the dev-local authentication configuration. Remote hosts and native Mac capture remain unverified.

@@ -1,7 +1,7 @@
 import { LitElement, css, html, nothing } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
 import { customElement, property, state } from 'lit/decorators.js';
-import { RefreshCw } from 'lucide';
+import { Plus, RefreshCw, X } from 'lucide';
 import { apiPathForHost } from '../lib/base-path.js';
 import { icon } from '../lib/icons.js';
 import '../ui/button.js';
@@ -17,6 +17,10 @@ export class ChisoBrowserView extends LitElement {
   @property() sessionId = '';
   @property() selected = '';
   @state() private tabs: ViewTab[] = [];
+  @state() private creationHost = '';
+  @state() private enteringAddress = false;
+  @state() private creating = false;
+  @state() private creationError = '';
   @state() private status = 'Loading tabs…';
   @state() private control?: ViewerControl;
   private readonly viewportObserver = new ResizeObserver(() => this.resizeSource());
@@ -32,6 +36,12 @@ export class ChisoBrowserView extends LitElement {
     :host { display:flex; flex-direction:column; width:100%; height:100%; min-width:0; min-height:0; }
     header { display:flex; align-items:center; gap:var(--ui-space-2); padding:var(--ui-space-2); border-bottom:1px solid var(--ui-border); }
     chiso-ui-select { flex:1; min-width:0; }
+    form { display:flex; align-items:center; gap:var(--ui-space-2); width:100%; }
+    input, button[type=submit] { box-sizing:border-box; height:var(--ui-control-sm); border:1px solid var(--ui-border);
+      border-radius:var(--ui-radius-md); background:var(--ui-surface); color:var(--ui-text); font:inherit; padding:0 var(--ui-space-4); }
+    input { flex:1; min-width:0; font-size:16px; }
+    button[type=submit] { cursor:pointer; font:600 var(--ui-text-sm) var(--ui-font-sans); }
+    [role=alert] { padding:var(--ui-space-2); color:var(--ui-danger); }
     .identity { display:flex; flex-direction:column; flex:none; color:var(--ui-text-muted); font:var(--ui-text-xs)/1.2 var(--ui-font-sans); }
     .owner { color:var(--ui-text); }
     .viewport { position:relative; display:grid; flex:1; min-height:0; min-width:0; place-items:center; grid-template: minmax(0,1fr) / minmax(0,1fr); overflow:hidden; }
@@ -51,6 +61,8 @@ export class ChisoBrowserView extends LitElement {
   override disconnectedCallback() {
     window.removeEventListener('blur', this.cancelPointer);
     this.request?.abort();
+    this.creating = this.enteringAddress = false;
+    this.creationHost = this.creationError = '';
     this.disconnect();
     super.disconnectedCallback();
   }
@@ -69,13 +81,16 @@ export class ChisoBrowserView extends LitElement {
   }
 
   private async refresh() {
+    if (this.creating) return;
     this.request?.abort();
     const request = this.request = new AbortController();
     try {
       const response = await fetch(this.endpoint, {signal: request.signal});
       if (!response.ok) throw Error();
-      const listing = await response.json() as {tabs:ViewTab[]; canCreate:boolean};
+      const listing = await response.json() as {tabs:ViewTab[]; hostId:string; canCreate:boolean};
       if (request.signal.aborted) return;
+      this.creationHost = listing.canCreate ? listing.hostId : '';
+      if (!this.creationHost) this.enteringAddress = false;
       this.tabs = listing.tabs;
       const tab = this.tabs.find(item => item.id === this.selected) || this.tabs[0];
       if (tab) {
@@ -85,7 +100,52 @@ export class ChisoBrowserView extends LitElement {
         this.status = listing.canCreate ? 'No open tabs' : 'Browser unavailable';
       }
     } catch {
-      if (!request.signal.aborted && !this.socket) this.status = 'Tabs unavailable';
+      if (request.signal.aborted) return;
+      this.creationHost = '';
+      this.enteringAddress = false;
+      if (!this.socket) this.status = 'Tabs unavailable';
+    }
+  }
+
+  private async editAddress(open:boolean) {
+    this.creationError = '';
+    this.enteringAddress = open;
+    await this.updateComplete;
+    this.renderRoot.querySelector<HTMLElement>(open ? 'input' : '[accessible-label="New tab"]')?.focus();
+  }
+
+  private async createTab(event:SubmitEvent) {
+    event.preventDefault();
+    if (this.creating || !this.creationHost) return;
+    const url = this.renderRoot.querySelector('input')!.value.trim();
+    this.request?.abort();
+    const request = this.request = new AbortController();
+    this.creating = true;
+    this.creationError = '';
+    try {
+      const response = await fetch(this.endpoint, {
+        method:'POST', signal:request.signal, headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({action:'new_tab', hostId:this.creationHost, url}),
+      });
+      if (request.signal.aborted) return;
+      if (response.status === 400) {
+        this.creationError = 'Use an HTTP or HTTPS address';
+        return;
+      }
+      if (!response.ok) throw Error();
+      const tab:ViewTab = await response.json();
+      if (request.signal.aborted) return;
+      this.tabs = [...this.tabs, tab];
+      this.connect(tab);
+      await this.editAddress(false);
+    } catch {
+      if (request.signal.aborted) return;
+      this.enteringAddress = false;
+      this.creationError = 'Tab creation unconfirmed';
+      this.creating = false;
+      await this.refresh();
+    } finally {
+      if (!request.signal.aborted) this.creating = false;
     }
   }
 
@@ -330,6 +390,16 @@ export class ChisoBrowserView extends LitElement {
 
   override render() {
     return html`<header>
+      ${this.enteringAddress ? html`<form @submit=${this.createTab}
+        @keydown=${(event:KeyboardEvent) => {
+          if (event.key === 'Escape' && !this.creating) { event.stopPropagation(); void this.editAddress(false); }
+        }}>
+        <input type="url" required aria-label="Tab address" placeholder="https://…" autocomplete="off" spellcheck="false"
+          ?readonly=${this.creating} @input=${() => { this.creationError = ''; }}>
+        <button type="submit" ?disabled=${this.creating}>Open</button>
+        <chiso-ui-button icon-only size="small" variant="quiet" accessible-label="Cancel" tooltip="Cancel"
+          ?disabled=${this.creating} @click=${() => this.editAddress(false)}>${icon(X, {size:16})}</chiso-ui-button>
+      </form>` : html`
       <chiso-ui-select size="small" aria-label="Shared browser tab" .value=${this.tabs.length ? this.selected : ''}
         .options=${this.tabs.length ? this.tabs.map(tab => ({value:tab.id,label:tab.url || tab.title})) : [{value:'',label:'Shared tabs'}]}
         @change=${(event:Event) => {
@@ -341,8 +411,11 @@ export class ChisoBrowserView extends LitElement {
           <span class="owner" aria-live="polite">${this.control ? (this.control.controller ? `Viewer ${this.control.controller}` : 'No controller') : '—'}</span>
         </span>
         <chiso-ui-button size="small" ?disabled=${!this.control} @click=${this.toggleControl}>${this.hasControl ? 'Release' : 'Take control'}</chiso-ui-button>` : nothing}
-      <chiso-ui-button icon-only variant="quiet" size="small" accessible-label="Refresh tabs" @click=${this.refresh}>${icon(RefreshCw, {size:16})}</chiso-ui-button>
-    </header><div class="viewport"><canvas ?controlled=${this.hasControl}
+      ${this.creationHost ? html`<chiso-ui-button icon-only size="small" variant="quiet" accessible-label="New tab" tooltip="New tab"
+        @click=${() => this.editAddress(true)}>${icon(Plus, {size:16})}</chiso-ui-button>` : nothing}
+      <chiso-ui-button icon-only variant="quiet" size="small" accessible-label="Refresh tabs" @click=${this.refresh}>${icon(RefreshCw, {size:16})}</chiso-ui-button>`}
+    </header>${this.creationError ? html`<span role="alert">${this.creationError}</span>` : nothing}
+    <div class="viewport"><canvas ?controlled=${this.hasControl}
       @pointerdown=${this.pointer} @pointermove=${this.pointer} @pointerup=${this.pointer}
       @pointercancel=${this.pointer} @lostpointercapture=${this.pointer} @wheel=${this.wheel} ?hidden=${!!this.status} aria-label="Shared browser page"></canvas>
       ${this.hasControl && !this.status ? keyed(this.control!.generation, html`<textarea
