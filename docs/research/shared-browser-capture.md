@@ -173,3 +173,13 @@ Keeping the covered view drawable across those layout calls produced 150 source 
 After the last viewer left, the source reported hidden and the native snapshot count held at 35 over 1.8 seconds. A fresh Playwright CLI lease reopened the same blue tab, with its original load marker and “Shared unsaved Mac draft”. The document loaded once across two capture starts and stops. Go build, Go vet and frontend check:fast passed. [Inspected artifact](https://github.com/kenotron-ms/chiso/actions/runs/53293573230/artifacts/18465310053)
 
 The presentation code is confined to the CI overlay. This establishes source animation with a focused, covering sibling. The current snapshot interval still limits the viewer to roughly four updates per second. A native adapter also needs a drawable presentation when the local user closes or switches the covering pane.
+
+## Native capture with the local Browser pane closed
+
+The shared capture now holds an IPC connection that keeps its existing WKWebView drawable. When the local pane is closed, that view has zero opacity and yields local input. The first Mac run exposed a closed drawer that still reported its retained viewport as visible. The drawer now withdraws its native layout on close. [Initial Mac run](https://github.com/kenotron-ms/chiso/actions/runs/53295995440)
+
+Intel macOS 26.7.3 ran `6cdb41c5` without the CI overlay. The selected native field received a trusted `b` and changed from `a` to `ab` with zero blur events. After the user action closed Browser, the chat composer received `c`. With the pane closed for 5.016 seconds, the unselected source ran 137 animation callbacks. The passive viewer painted 17 distinct counter values including its starting frame. The median gap between changes was 267.1 ms and the longest unchanged interval was 676.7 ms. [Mac qualification](https://github.com/kenotron-ms/chiso/actions/runs/53298263055)
+
+The last disconnect hid the source and the snapshot count held at 48 for 1.8 seconds. A fresh CLI viewer recovered the same blue tab, load marker and unsaved draft with one document request. The native key events were posted by the CI helper. Remote viewer input on Mac remains unqualified. [Inspected artifact](https://github.com/kenotron-ms/chiso/actions/runs/53298263055/artifacts/18467085374)
+
+Go build, Go vet and frontend check:fast passed. The fresh Linux regression painted its static first frame in 41.1 ms, delivered twelve edits once each at DPR 2, hit all four corners after resize and retained its draft across reconnect.
