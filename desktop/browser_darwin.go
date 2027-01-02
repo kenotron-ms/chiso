@@ -105,13 +105,19 @@ static void browserSnapshot(void* pointer, uint64_t requestID) {
 @end
 @interface ChisoUtilityBrowser : WKWebView {
 @public
+    BOOL captureOnly;
     NSArray* appRegions;
     NSString* appLayerKey;
     ChisoBrowserShadowView* appShadows;
 }
 @end
 @implementation ChisoUtilityBrowser
+- (BOOL)acceptsFirstResponder { return !captureOnly && [super acceptsFirstResponder]; }
+- (BOOL)canBecomeKeyView { return !captureOnly && [super canBecomeKeyView]; }
+- (BOOL)isAccessibilityElement { return !captureOnly && [super isAccessibilityElement]; }
+- (NSArray*)accessibilityChildren { return captureOnly ? @[] : [super accessibilityChildren]; }
 - (NSView*)hitTest:(NSPoint)point {
+    if (captureOnly) return nil;
     NSPoint local = [self convertPoint:point fromView:self.superview];
     if (self.isFlipped) local.y = self.bounds.size.height - local.y;
     for (NSDictionary* region in appRegions) {
@@ -225,14 +231,20 @@ static void browserRemove(void* pointer) {
     [browser release];
 }
 
-static void browserShow(void* pointer, bool show) {
-    WKWebView* browser = (WKWebView*)pointer;
-    if (!show && !browser.hidden) {
+static void browserShow(void* pointer, bool show, bool capturing) {
+    ChisoUtilityBrowser* browser = (ChisoUtilityBrowser*)pointer;
+    if (!show && !browser.hidden && !browser->captureOnly) {
+        // Yield the key view when a locally visible tab leaves the pane.
+        browser.hidden = YES;
         [browser evaluateJavaScript:@"window[Symbol.for('chiso.browserAutomation')]?.clearCue?.()"
                          inFrame:nil inContentWorld:browserAutomationWorld() completionHandler:nil];
     }
-    browser.hidden = !show;
-    ((ChisoUtilityBrowser*)browser)->appShadows.hidden = !show;
+    // WebKit suspends animation in hidden views. Keep the same document in
+    // its window during a capture, with no local pixels or input surface.
+    browser->captureOnly = !show && capturing;
+    browser.alphaValue = browser->captureOnly ? 0 : 1;
+    browser.hidden = !show && !capturing;
+    browser->appShadows.hidden = !show;
 }
 
 static void browserFrame(void* pointer, void* windowPtr, double x, double y, double width, double height) {
@@ -344,9 +356,10 @@ func (c *Companion) browserScreenshot(id string) (string, error) {
 }
 
 type browserTab struct {
-	id      string
-	view    unsafe.Pointer
-	started bool
+	captures int
+	id       string
+	view     unsafe.Pointer
+	started  bool
 }
 
 type browserRect struct{ X, Y, Width, Height float64 }
@@ -410,7 +423,7 @@ func (c *Companion) browserLayout() {
 		defer C.free(unsafe.Pointer(geometry))
 		for _, tab := range tabs {
 			show := visible && tab.started && tab.id == active && rect.Width > 0 && rect.Height > 0
-			C.browserShow(tab.view, C.bool(show))
+			C.browserShow(tab.view, C.bool(show), C.bool(tab.captures > 0))
 			if rect.Width > 0 && rect.Height > 0 {
 				C.browserFrame(tab.view, window.NativeWindow(), C.double(rect.X), C.double(rect.Y), C.double(rect.Width), C.double(rect.Height))
 				if show {

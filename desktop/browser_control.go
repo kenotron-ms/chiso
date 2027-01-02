@@ -83,6 +83,7 @@ func (c *Companion) startBrowserControl() error {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /tabs", c.handleBrowserControlTabs)
+	mux.HandleFunc("POST /capture", c.handleBrowserCapture)
 	mux.HandleFunc("POST /action", c.handleBrowserControlAction)
 	server := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	c.mu.Lock()
@@ -130,6 +131,42 @@ func (c *Companion) browserViewVisible(id string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return id != "" && c.activeBrowser == id && c.browserVisible && c.browserRect.Width > 0 && c.browserRect.Height > 0
+}
+
+// The open IPC request owns a drawable presentation. Closing the connection
+// also releases it if the server process exits between snapshot requests.
+func (c *Companion) handleBrowserCapture(w http.ResponseWriter, r *http.Request) {
+	chat, id := r.URL.Query().Get("sessionId"), r.URL.Query().Get("id")
+	if chat == "" || !strings.HasPrefix(id, chat+":") {
+		http.NotFound(w, r)
+		return
+	}
+	c.bridgeMu.Lock()
+	c.mu.Lock()
+	tab := c.browserTabs[id]
+	if tab != nil {
+		tab.captures++
+	}
+	c.mu.Unlock()
+	if tab == nil {
+		c.bridgeMu.Unlock()
+		http.NotFound(w, r)
+		return
+	}
+	c.browserLayout()
+	c.bridgeMu.Unlock()
+	defer func() {
+		c.bridgeMu.Lock()
+		defer c.bridgeMu.Unlock()
+		c.mu.Lock()
+		tab.captures--
+		c.mu.Unlock()
+		c.browserLayout()
+	}()
+	w.WriteHeader(http.StatusOK)
+	if http.NewResponseController(w).Flush() == nil {
+		<-r.Context().Done()
+	}
 }
 
 func (c *Companion) handleBrowserControlAction(writer http.ResponseWriter, request *http.Request) {

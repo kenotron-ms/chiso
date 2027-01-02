@@ -26,16 +26,26 @@ def observe(socket_path, captures, focus_helper):
     ticks.touch()
     class Relay(BaseHTTPRequestHandler):
         def do_POST(self):
-            body = self.rfile.read(int(self.headers["Content-Length"]))
-            if json.loads(body).get("action") == "screenshot":
+            body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            if body and json.loads(body).get("action") == "screenshot":
                 with ticks.open("a") as f:
                     f.write(f"{time.monotonic()}\n")
             upstream = http.client.HTTPConnection("localhost", timeout=20)
             upstream.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             try:
                 upstream.sock.connect(str(socket_path))
-                upstream.request("POST", "/action", body, {"Content-Type": "application/json"})
+                upstream.request("POST", self.path, body, {"Content-Type": "application/json"})
                 response = upstream.getresponse()
+                if self.path.startswith("/capture?") and response.status == 200:
+                    try:
+                        self.send_response(200)
+                        self.send_header("Connection", "close")
+                        self.end_headers()
+                        # Downstream's open request holds the native presentation.
+                        self.connection.recv(1)
+                    finally:
+                        response.close()
+                    return
                 data = response.read()
                 self.send_response(response.status)
                 self.send_header("Content-Length", str(len(data)))
@@ -55,7 +65,7 @@ def observe(socket_path, captures, focus_helper):
         os.chmod(relay_path, 0o600)
         threading.Thread(target=relay.serve_forever, daemon=True).start()
         env = {**os.environ, "TMPDIR": "/tmp", "REPLAY_NAME": run, "REPLAY_FOCUS_HELPER": str(focus_helper),
-               "GOFLAGS": "-overlay=" + os.path.join(os.environ["RUNNER_TEMP"], "replay-overlay.json"), "REPLAY_OUTPUT": str(captures),
+               "REPLAY_OUTPUT": str(captures),
                "CHISO_BROWSER_CONTROL_SOCKET": str(relay_path),
                "GOCACHE": subprocess.check_output(["go","env","GOCACHE"],text=True).strip(),
                "CHISO_SDK_CHAT_SIDECAR": str(Path("desktop/replay/inference.mjs").resolve()),

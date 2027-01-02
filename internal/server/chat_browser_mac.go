@@ -8,6 +8,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"runtime"
 	"strings"
@@ -95,10 +96,43 @@ func startMacCast(root context.Context, chat string, id target.ID) (*tabCast, er
 	return nil, errTabUnavailable
 }
 
+// Hold a native presentation for exactly as long as this shared cast. The
+// screenshots still have their individual IPC timeouts.
+func openMacPresentation(ctx context.Context, path, chat string, id target.ID) (*http.Response, error) {
+	client := localipc.BrowserClient(path)
+	client.Timeout = 0
+	transport := client.Transport.(*http.Transport)
+	transport.ResponseHeaderTimeout = 20 * time.Second
+	transport.DisableKeepAlives = true
+	query := url.Values{"sessionId": {chat}, "id": {string(id)}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://unix/capture?"+query.Encode(), nil)
+	if err != nil {
+		return nil, err
+	}
+	res, err := client.Do(req)
+	if err == nil && res.StatusCode != http.StatusOK {
+		res.Body.Close()
+		return nil, errTabUnavailable
+	}
+	return res, err
+}
+
 // The native command snapshots the existing WKWebView. Never select, open or
 // resize it for a viewer. Wait between completed requests even on a slow host.
 func (cast *tabCast) pullMacFrames(ctx context.Context, path, chat string, id target.ID) {
 	defer close(cast.done)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	presentation, err := openMacPresentation(ctx, path, chat, id)
+	if err != nil {
+		return
+	}
+	go func() {
+		// If the native app exits, end this cast even if its socket path is reused.
+		_, _ = io.Copy(io.Discard, presentation.Body)
+		presentation.Body.Close()
+		cancel()
+	}()
 	client := localipc.BrowserClient(path)
 	defer client.CloseIdleConnections()
 	log.Printf("chat browser capture started: %s", id)

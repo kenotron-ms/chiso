@@ -5,7 +5,7 @@ package main
 import "errors"
 
 type browserRect struct{ X, Y, Width, Height float64 }
-type browserTab struct{}
+type browserTab struct{ captures int }
 type browserTabState struct {
 	ID           string `json:"id"`
 	URL          string `json:"url"`

@@ -144,10 +144,6 @@ async function observeMotion(page) {
       width:innerWidth,height:innerHeight};
   `});
   report.motion={...sample,source};
-  report.focusDuring=await foregroundState();
-  await native(process.env.REPLAY_FOCUS_HELPER,['type','b']);
-  await delay(300);
-  report.focusAfterKey=await foregroundState();
 }
 const draft='Shared unsaved Mac draft';
 const state=async()=>(await mcp('evaluate',{id:report.target,script:
@@ -177,7 +173,26 @@ try {
     await prepareForeground();
     await openPane(desktop,1360,860);
     await sample(desktop,'desktop red',[190,48,72]);
+    const helper = (...args) => native(process.env.REPLAY_FOCUS_HELPER,args);
+    report.focusDuring=await foregroundState();
+    await helper('type','b');
+    await delay(300);
+    report.focusAfterKey=await foregroundState();
+    assert.equal(report.focusAfterKey.value,'ab');
+    await helper('press','Close utility pane');
+    for (let i=0;i<50 && (await nativeProbe({action:'tabs'})).visible;i++) await delay(100);
+    await helper('has-control','Open utility pane');
+    report.closedBefore=await nativeProbe({action:'tabs'});
+    assert.equal(report.closedBefore.visible,false);
+    await helper('composer');
+    await helper('type','c');
+    await delay(200);
+    report.chatComposer=JSON.parse((await helper('state')).stdout);
+    assert.ok(report.chatComposer.focused && report.chatComposer.draft.endsWith('c'));
     await observeMotion(desktop);
+    report.closedAfter=await nativeProbe({action:'tabs'});
+    assert.equal(report.closedAfter.visible,false);
+    await native('screencapture',['-x',path.join(out,'native-chat.png')]);
     await withSharedContext({owner:run+'-phone'}, async({context:phoneContext})=>{
       const phone=await phoneContext.newPage();
       await openPane(phone,390,844);
@@ -220,7 +235,7 @@ try {
   report.starts=log.split('chat browser capture started: '+report.target).length-1;
   report.stops=log.split('chat browser capture stopped: '+report.target).length-1;
   assert.deepEqual([report.starts,report.stops],[2,2]);
-  for(const state of [report.focusDuring,report.focusAfterKey,report.focusAfterReattach]) {
+  for(const state of [report.focusDuring,report.focusAfterKey]) {
     assert.equal(state.active,report.foreground);
     assert.ok(state.visible && state.focused);
     assert.equal(state.field,'local');
@@ -229,6 +244,7 @@ try {
   assert.equal(report.focusAfterKey.value,'ab');
   assert.ok(report.focusAfterKey.events.some(e=>e.type==='keydown' && e.trusted && e.key==='b'));
   assert.equal(report.focusAfterReattach.value,'ab');
+  assert.equal(report.focusAfterReattach.visible,false);
   assert.equal(report.idleVisibility,'hidden');
   const {draws,initial,elapsedMs,source} = report.motion;
   const changes=draws.filter((draw,i)=>draw.value!==(i ? draws[i-1].value : initial));
