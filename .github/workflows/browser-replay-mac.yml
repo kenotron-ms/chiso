@@ -75,6 +75,8 @@ jobs:
     if: contains(github.event.head_commit.message, '[display-observer]')
     runs-on: macos-26-intel
     timeout-minutes: 8
+    env:
+      METAL_CALIBRATION: ${{ contains(github.event.head_commit.message, '[metal-counter]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -90,10 +92,13 @@ jobs:
           node --input-type=module -e "import {movingPage} from './desktop/replay/sustained-page.mjs'; process.stdout.write(movingPage('direct', true))" > "$output/direct.html"
           xcrun clang -fobjc-arc -framework AppKit -framework CoreGraphics -framework CoreVideo desktop/replay/display-probe.m -o "$RUNNER_TEMP/display-probe"
           "$RUNNER_TEMP/display-probe" "$output" --modes
-          cp desktop/replay/direct-motion.swift "$RUNNER_TEMP/main.swift"
+          fixture=desktop/replay/direct-motion.swift
+          if [[ "$METAL_CALIBRATION" == true ]]; then fixture=desktop/replay/metal-motion.swift; fi
+          cp "$fixture" "$RUNNER_TEMP/main.swift"
           xcrun swiftc -swift-version 5 -target x86_64-apple-macos15.0 -D DISPLAY_OBSERVER "$RUNNER_TEMP/main.swift" desktop/replay/display-observer.swift -o "$RUNNER_TEMP/direct-motion"
       - name: Observe direct source on the selected display
         run: |
+          if [[ "$METAL_CALIBRATION" == true ]]; then export REPLAY_VIRTUAL_ONLY=1; fi
           "$RUNNER_TEMP/display-probe" "$RUNNER_TEMP/display-observation" "$RUNNER_TEMP/direct-motion"
       - name: Verify display restoration
         if: always()

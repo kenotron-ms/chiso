@@ -67,6 +67,7 @@ final class DisplayObserver: NSObject, SCStreamOutput, SCStreamDelegate {
         let status = info?[.status] as? Int ?? -1
         var row: [String: Any] = ["status": status, "received": Date().timeIntervalSince1970 * 1000]
         if let t = info?[.displayTime] as? NSNumber {
+            row["hostTicks"] = t
             row["t"] = epochOffset + t.doubleValue * tickMillis
         }
         if buffer.isValid, status == SCFrameStatus.complete.rawValue, let pixels = buffer.imageBuffer {

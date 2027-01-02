@@ -113,7 +113,7 @@ static int runProbe(NSString *binary) {
             CGDisplayModeRef m = (__bridge CGDisplayModeRef)obj;
             [rows addObject:describe(m)];
             size_t w = CGDisplayModeGetWidth(m), h = CGDisplayModeGetHeight(m);
-            if (!chosen && fabs(CGDisplayModeGetRefreshRate(m)-60) < .5 &&
+            if (!NSProcessInfo.processInfo.environment[@"REPLAY_VIRTUAL_ONLY"] && !chosen && fabs(CGDisplayModeGetRefreshRate(m)-60) < .5 &&
                 w >= 1280 && h >= 800 && CGDisplayModeGetPixelWidth(m) == w &&
                 CGDisplayModeGetPixelHeight(m) == h && CGDisplayModeIsUsableForDesktopGUI(m)) {
                 target = d;
@@ -156,6 +156,9 @@ static int runProbe(NSString *binary) {
         if ([task launchAndReturnError:&error]) {
             [task waitUntilExit];
             status = task.terminationStatus;
+            save(@"child-exit.json", @{@"pid":@(task.processIdentifier), @"executable":binary,
+                                       @"running":@(task.running), @"status":@(status),
+                                       @"reason":@(task.terminationReason)});
         } else NSLog(@"Probe launch failed: %@", error);
         if (link) {
             CVDisplayLinkStop(link);
