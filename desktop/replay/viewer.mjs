@@ -48,7 +48,7 @@ const source = createServer((req,res) => {
   if (req.url === '/foreground') {
     res.writeHead(200,{'content-type':'text/html','cache-control':'no-store'});
     return res.end(`<!doctype html><title>Foreground typing</title>
-      <input id="local" aria-label="Local draft" style="background:#f9d735;width:200px;height:32px">
+      <input id="local" autocapitalize="none" autocorrect="off" spellcheck="false" aria-label="Local draft" style="background:#f9d735;width:200px;height:32px">
       <script>window.events=[];
       for (const type of ['focus','blur','keydown','input','keyup']) {
         local.addEventListener(type,e=>events.push({type,key:e.key,trusted:e.isTrusted}));
@@ -151,13 +151,13 @@ async function prepareForeground() {
   await native(process.env.REPLAY_FOCUS_HELPER,['type','a']);
   for(let i=0;i<40;i++) {
     report.focusBefore=await foregroundState();
-    if(report.focusBefore.value==='a') break;
+    if(report.focusBefore.value.toLowerCase()==='a') break;
     await delay(100);
   }
   assert.equal(report.focusBefore.active,opened.id);
   assert.equal(report.focusBefore.field,'local');
   assert.equal(report.focusBefore.focused,true);
-  assert.equal(report.focusBefore.value,'a');
+  assert.equal(report.focusBefore.value.toLowerCase(),'a');
 }
 async function observeMotion(page) {
   const sample=await measurePaints(page.locator('chiso-browser-view canvas'));
@@ -452,6 +452,13 @@ async function observeViewers() {
   });
   if(sustained) {
     assert.equal(loads,1);
+    assert.ok(!report.focusGap,report.focusGap);
+    if(process.env.REPLAY_WINDOW_OUTPUT) {
+      for(const state of [report.composerDuringCapture,report.composerAfterMotion,report.composerAfterDetach]) {
+        assert.ok(state.focused);
+        assert.equal(state.draft.toLowerCase(),'cd');
+      }
+    }
     report.passed=true;
     return;
   }

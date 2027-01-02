@@ -29,13 +29,23 @@ export async function observeSustained({desktop, report, openPane, native, nativ
 
   report.focusDuring=await foregroundState();
   await helper('type','b');
-  report.focusAfterKey=await until(async()=>{
-    const state=await foregroundState();
-    return state.value==='ab' && state;
-  },'local keystroke');
-  assert.equal(report.focusAfterKey.active,report.foreground);
-  assert.ok(report.focusAfterKey.focused && report.focusAfterKey.field==='local');
-  assert.ok(report.focusAfterKey.events.some(e=>e.key==='b' && e.type==='keydown' && e.trusted));
+  // A native text service can revise the existing prefix independently. Track
+  // the posted key and its destination, and retain the actual text for review.
+  let lastFocus=report.focusDuring;
+  try {
+    report.focusAfterKey=await until(async()=>{
+      lastFocus=await foregroundState();
+      const typed=lastFocus.events.slice(report.focusDuring.events.length)
+        .some(e=>e.key==='b' && e.type==='keydown' && e.trusted);
+      return typed && lastFocus.value.endsWith('b') && lastFocus;
+    },'trusted local b');
+    assert.equal(report.focusAfterKey.active,report.foreground);
+    assert.ok(report.focusAfterKey.focused && report.focusAfterKey.field==='local');
+  } catch(error) {
+    report.focusAfterKey=lastFocus;
+    report.focusGap=String(error);
+    if (!process.env.REPLAY_WINDOW_OUTPUT) throw error;
+  }
   await helper('press','Close utility pane');
   report.closedBefore=await until(async()=>{
     const listing=await nativeProbe({action:'tabs'});
