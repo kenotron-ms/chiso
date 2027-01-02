@@ -65,3 +65,19 @@ Clicking the controlled page focuses a viewer textarea that receives physical ke
 On dev-local port 8341, the desktop viewer typed `draft` into an empty source textarea. ArrowLeft moved the caret from 5 to 4. Backspace produced `drat` with the caret at 3. After End, Ctrl+V appended a space, `café`, a newline and `second line`. CDP drove the viewer’s Chromium IME through the candidate `ni` and commit `你`. The source recorded one committed character. When the 390 px viewer took control, Chromium removed an unfinished `pending` candidate. The successor appended `!`. Late input from the displaced socket and its older generation left the draft intact.
 
 A replacement viewer selected the same MCP target with both lines intact. A separately leased Playwright CLI viewer appended `?`. The source served one document across three capture starts and stops. This exercised Linux Chromium with an inert inference fixture, emulated composition and a phone-width viewport. Go build, Go vet and frontend check:fast passed. Physical IME keyboards, remote hosts and native Mac input still need verification.
+
+## Controller viewport and corner input
+
+The controlling viewer measures its content area in CSS pixels. The host checks the socket and control generation, cancels any drag, then resizes the existing Chromium target. Capture restarts on the resized surface so a static page supplies a fresh frame. Pointer input resumes when the painted frame matches the requested size. Passive viewers fit that image independently. Captures above 4096 pixels on either axis scale down proportionally.
+
+On dev-local port 8341, two real Chromium viewers shared one MCP-created tab. Each corner received a trusted source click at the following CSS coordinates.
+
+| Controller | Source viewport | Top left | Top right | Bottom left | Bottom right |
+| --- | --- | --- | --- | --- | --- |
+| Desktop | 501 × 779 | (1, 1) | (498, 1) | (1, 777) | (498, 777) |
+| Resized drawer and window | 526 × 659 | (0, 1) | (524, 1) | (0, 657) | (524, 657) |
+| Phone-width viewer after takeover | 390 × 763 | (1, 1) | (388, 1) | (1, 761) | (388, 761) |
+
+After takeover, resizing the passive desktop to 471 × 814 left the source at 390 × 763. The desktop and phone had zero horizontal overflow. Closing both viewers stopped capture. The replacement found the same target ID, document title and typed draft `One live document`. A separately leased Playwright CLI viewer acquired control and hit the lower-right target. The source served one document throughout.
+
+The fresh Linux verification used a real sessiond and an inert inference fixture. It exercised a phone-width Chromium viewport. Real Mac capture and remote-host behavior remain open.

@@ -745,6 +745,13 @@ export class ChisoSDKChat extends LitElement {
     .status { color:color-mix(in srgb,var(--ui-warning) 70%,var(--ui-text)); font-size:var(--ui-content-font-size); }
     .drawer { position:relative; grid-column:2; grid-row:1 / span 2; z-index:var(--ui-z-drawer); flex:none; width:var(--utility-width); min-width:0; min-height:0; height:100%; margin-top:0; background:var(--ui-surface-raised); --utility-motion-width:var(--utility-width); }
     .drawer[data-restoring] { transition:none; }
+    /* Keep the entire shared image reachable beside the divider's hit area. */
+    @media(min-width:768px) {
+      .layout:not(.preview-focused):not(.utility-overlay) .drawer chiso-browser-view {
+        box-sizing:border-box;
+        padding-left:calc((var(--ui-divider-thickness) + var(--ui-chat-resize-handle-width)) / 2);
+      }
+    }
     .drawer-resizer { position:absolute; left:0; top:0; bottom:0; }
     .text .md-file-link { max-inline-size:100%; vertical-align:baseline; font-family:inherit; }
     .text .md-file-link::part(button) { min-inline-size:0; min-height:0; justify-content:flex-start; background:color-mix(in srgb,var(--ui-accent) 10%,transparent); border:0; border-radius:var(--ui-radius-sm); font-family:inherit; font-size:inherit; }

@@ -6,19 +6,22 @@ import (
 	"time"
 
 	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/cdproto/input"
+	"github.com/chromedp/cdproto/page"
 )
 
 // The controller lock orders input and cleanup against ownership changes.
 type tabControl struct {
-	mu         sync.Mutex
-	viewers    uint64
-	owner      uint64
-	generation uint64
-	changed    chan struct{}
-	held       bool
-	composing  bool
-	keys       map[string]input.DispatchKeyEventParams
+	mu            sync.Mutex
+	viewers       uint64
+	owner         uint64
+	generation    uint64
+	changed       chan struct{}
+	width, height int64 // last requested viewport, in CSS pixels
+	held          bool
+	composing     bool
+	keys          map[string]input.DispatchKeyEventParams
 }
 
 type viewerState struct {
@@ -78,6 +81,8 @@ type viewerInput struct {
 	keyInput
 	Type       string   `json:"type"`
 	Generation uint64   `json:"generation"`
+	Width      int64    `json:"width"`
+	Height     int64    `json:"height"`
 	X          *float64 `json:"x"`
 	Y          *float64 `json:"y"`
 	DeltaX     float64  `json:"deltaX"`
@@ -123,6 +128,39 @@ func (cast *tabCast) cancelPointerLocked() error {
 	return err
 }
 
+// Chromium renders at one device pixel per CSS pixel for the shared stream.
+func (cast *tabCast) resizeLocked(width, height int64) error {
+	c := &cast.control
+	if width < 1 || height < 1 || width > 4096 || height > 4096 || (width == c.width && height == c.height) {
+		return nil
+	}
+	if err := cast.cancelPointerLocked(); err != nil {
+		return err
+	}
+	call, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	// Re-arm the capture at the new surface size. A static document may
+	// otherwise leave viewers on the last frame from the old compositor surface.
+	if _, err := cdp.Call(call, cast.target, page.StopScreencast, cdp.Empty{}); err != nil {
+		return err
+	}
+	_, err := cdp.Call(call, cast.target, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{
+		Width: width, Height: height, DeviceScaleFactor: 1,
+	})
+	// Keep passive viewers receiving frames even if the controller disconnects
+	// while the resize command is in flight.
+	restart, stop := context.WithTimeout(context.Background(), 2*time.Second)
+	defer stop()
+	if startErr := startScreencast(restart, cast.target); startErr != nil {
+		cast.stop()
+		return startErr
+	}
+	if err == nil {
+		c.width, c.height = width, height
+	}
+	return err
+}
+
 func (cast *tabCast) handleInput(ctx context.Context, viewer uint64, msg viewerInput) error {
 	c := &cast.control
 	c.mu.Lock()
@@ -133,6 +171,8 @@ func (cast *tabCast) handleInput(ctx context.Context, viewer uint64, msg viewerI
 	switch msg.Type {
 	case "keyDown", "keyUp", "text", "preedit", "commit", "blur":
 		return cast.keyboardLocked(msg)
+	case "resize":
+		return cast.resizeLocked(msg.Width, msg.Height)
 	case "cancel":
 		return cast.cancelPointerLocked()
 	}
@@ -142,7 +182,7 @@ func (cast *tabCast) handleInput(ctx context.Context, viewer uint64, msg viewerI
 	cast.mu.Lock()
 	g := cast.geometry
 	cast.mu.Unlock()
-	if g == nil || g.PageScaleFactor <= 0 {
+	if g == nil || g.PageScaleFactor <= 0 || (c.width > 0 && (g.DeviceWidth != float64(c.width) || g.DeviceHeight != float64(c.height))) {
 		return nil
 	}
 	width, height := g.DeviceWidth/g.PageScaleFactor, g.DeviceHeight/g.PageScaleFactor

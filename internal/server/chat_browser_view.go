@@ -47,6 +47,13 @@ func (cast *tabCast) publish(frame page.EventScreencastFrame) {
 	cast.changed = make(chan struct{})
 }
 
+func startScreencast(ctx context.Context, t *chromedp.Target) error {
+	_, err := cdp.Call(ctx, t, page.StartScreencast, page.StartScreencastParams{
+		Format: page.StartScreencastFormatJpeg, MaxFramesInFlight: 1, SendLastFrame: new(true),
+	})
+	return err
+}
+
 func startTabCast(root context.Context, id target.ID) (*tabCast, error) {
 	attached, detach := chromedp.NewContext(root, chromedp.WithTargetID(id), chromedp.WithDetachOnCancel())
 	// The first Do context owns the target event loop. Keep it alive long
@@ -68,7 +75,7 @@ func startTabCast(root context.Context, id target.ID) (*tabCast, error) {
 	})
 	frames := cdp.Events(ctx, t, page.ScreencastFrame)
 	if err == nil {
-		_, err = cdp.Call(ctx, t, page.StartScreencast, page.StartScreencastParams{Format: page.StartScreencastFormatJpeg, MaxFramesInFlight: 1, SendLastFrame: new(true)})
+		err = startScreencast(ctx, t)
 	}
 	if err != nil {
 		stop()

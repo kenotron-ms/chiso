@@ -19,6 +19,9 @@ export class ChisoBrowserView extends LitElement {
   @state() private tabs: ViewTab[] = [];
   @state() private status = 'Loading tabs…';
   @state() private control?: ViewerControl;
+  private readonly viewportObserver = new ResizeObserver(() => this.resizeSource());
+  private requestedWidth = 0;
+  private requestedHeight = 0;
   private composing = false;
   private activePointer?: number;
   private request?: AbortController;
@@ -31,7 +34,7 @@ export class ChisoBrowserView extends LitElement {
     chiso-ui-select { flex:1; min-width:0; }
     .identity { display:flex; flex-direction:column; flex:none; color:var(--ui-text-muted); font:var(--ui-text-xs)/1.2 var(--ui-font-sans); }
     .owner { color:var(--ui-text); }
-    .viewport { position:relative; display:grid; flex:1; min-height:0; min-width:0; place-items:center; overflow:hidden; }
+    .viewport { position:relative; display:grid; flex:1; min-height:0; min-width:0; place-items:center; grid-template: minmax(0,1fr) / minmax(0,1fr); overflow:hidden; }
     canvas { grid-area:1 / 1; width:100%; height:100%; min-height:0; min-width:0; object-fit:contain; }
     canvas[controlled] { touch-action:none; user-select:none; }
     textarea { position:absolute; width:1px; height:1px; padding:0; border:0; opacity:0; pointer-events:none; font-size:16px; }
@@ -53,6 +56,7 @@ export class ChisoBrowserView extends LitElement {
   }
 
   private disconnect() {
+    this.stopResizing();
     this.clearPointer();
     this.control = undefined;
     clearTimeout(this.retry);
@@ -99,11 +103,14 @@ export class ChisoBrowserView extends LitElement {
         if (this.socket !== socket) return;
         if (typeof data === 'string') {
           const next = JSON.parse(data) as ViewerControl;
-          if (this.control?.generation !== next.generation) {
+          const changed = this.control?.generation !== next.generation;
+          this.control = next;
+          if (changed) {
+            this.stopResizing();
+            if (this.hasControl) this.viewportObserver.observe(this.renderRoot.querySelector('.viewport')!);
             this.clearPointer();
             this.composing = false;
           }
-          this.control = next;
           return;
         }
         const image = await createImageBitmap(data);
@@ -122,6 +129,7 @@ export class ChisoBrowserView extends LitElement {
       if (this.socket !== socket) return;
       this.clearPointer();
       this.socket = undefined;
+      this.stopResizing();
       this.control = undefined;
       this.status = event.code === 1008 ? 'Tab closed' : 'Reconnecting…';
       if (event.code !== 1008) this.retry = window.setTimeout(() => this.connect(tab), 2000);
@@ -130,6 +138,26 @@ export class ChisoBrowserView extends LitElement {
 
   private get hasControl() {
     return !!this.control && this.control.controller === this.control.viewer;
+  }
+
+  private stopResizing() {
+    this.viewportObserver.disconnect();
+    this.requestedWidth = this.requestedHeight = 0;
+  }
+
+  private resizeSource() {
+    if (!this.hasControl) return;
+    const viewport = this.renderRoot.querySelector<HTMLElement>('.viewport')!;
+    if (!viewport.clientWidth || !viewport.clientHeight) return;
+    // Keep very large captures bounded while preserving their aspect ratio.
+    const scale = Math.min(1, 4096 / Math.max(viewport.clientWidth, viewport.clientHeight));
+    const width = Math.max(1, Math.round(viewport.clientWidth * scale));
+    const height = Math.max(1, Math.round(viewport.clientHeight * scale));
+    if (width === this.requestedWidth && height === this.requestedHeight) return;
+    this.cancelPointer();
+    this.requestedWidth = width;
+    this.requestedHeight = height;
+    this.sendInput('resize', {width, height});
   }
 
   private toggleControl() {
@@ -159,6 +187,8 @@ export class ChisoBrowserView extends LitElement {
 
   private framePoint(event:MouseEvent) {
     const canvas = event.currentTarget as HTMLCanvasElement;
+    // Wait for a frame from the requested viewport before admitting a gesture.
+    if (canvas.width !== this.requestedWidth || canvas.height !== this.requestedHeight) return;
     const box = canvas.getBoundingClientRect();
     const scale = Math.min(box.width / canvas.width, box.height / canvas.height);
     if (!scale) return;
