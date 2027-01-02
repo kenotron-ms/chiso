@@ -17,6 +17,10 @@ from http.server import BaseHTTPRequestHandler
 def observe(socket_path, captures, focus_helper, start_native):
     assert os.uname().sysname == "Darwin" and os.environ.get("GITHUB_ACTIONS") == "true"
     run = f"mv-{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}"
+    if os.environ.get("REPLAY_MOTION_CASE"):
+        case = int(os.environ["REPLAY_MOTION_CASE"])
+        assert 1 <= case <= 3
+        run += f"-r{case}"
     runtime = Path("/tmp") / ("chiso-" + run)
     assert not runtime.exists()
     with socket.socket() as port_check:

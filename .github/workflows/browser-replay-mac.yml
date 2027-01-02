@@ -39,11 +39,30 @@ jobs:
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
           # Hosted Intel images include Chrome. Use a fresh adapter profile.
           test -x '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-      - name: Observe shared WKWebView viewers
+      - name: Measure visible WKWebView motion
+        id: direct
+        run: |
+          output="$RUNNER_TEMP/chiso-browser-captures/direct"
+          mkdir -p "$output"
+          system_profiler SPDisplaysDataType -json > "$output/displays.json"
+          sysctl machdep.cpu.brand_string hw.model hw.memsize > "$output/hardware.txt"
+          sw_vers > "$output/os.txt"
+          echo "$GITHUB_SHA" > "$output/sha"
+          node --input-type=module -e "import {movingPage} from './desktop/replay/sustained-page.mjs'; process.stdout.write(movingPage('direct', true))" > "$output/direct.html"
+          xcrun swiftc desktop/replay/direct-motion.swift -o "$RUNNER_TEMP/direct-motion"
+          "$RUNNER_TEMP/direct-motion" "$output"
+          test -s "$output/source.json"
+      - name: Measure three closed-pane WKWebView streams
+        if: ${{ !cancelled() && steps.direct.outcome != 'skipped' }}
         env:
           CHISO_VERIFY_SHARED_VIEW: '1'
           CHROME_PATH: /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
-        run: python3 desktop/verify-browser-control-mac.py
+        run: |
+          failed=0
+          for motion_case in 1 2 3; do
+            REPLAY_MOTION_CASE="$motion_case" python3 desktop/verify-browser-control-mac.py || failed=1
+          done
+          exit "$failed"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

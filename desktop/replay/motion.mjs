@@ -1,3 +1,10 @@
+export const counterPaint = `    function paint(n) {
+      for(let i=0;i<18;i++) {
+        ctx.fillStyle=i===17 || (i>0 && ((n >> (i-1)) & 1)) ? 'white' : 'black';
+        ctx.fillRect(i*16,0,16,16);
+      }
+    }`;
+
 // Binary bands have wide, uniform sample areas after JPEG compression.
 export function documentHTML(marker) {
   return `<!doctype html><title>Shared Mac draft</title>
@@ -21,12 +28,7 @@ export function documentHTML(marker) {
     document.documentElement.dataset.load=${JSON.stringify(marker)};
     const ctx=document.querySelector('canvas').getContext('2d');
     window.motion={count:0, callbacks:[], events:[]};
-    function paint(n) {
-      for(let i=0;i<18;i++) {
-        ctx.fillStyle=i===17 || (i>0 && ((n >> (i-1)) & 1)) ? 'white' : 'black';
-        ctx.fillRect(i*16,0,16,16);
-      }
-    }
+${counterPaint}
     let layoutKey='';
     function measureLayout() {
       const key=innerWidth+'x'+innerHeight;

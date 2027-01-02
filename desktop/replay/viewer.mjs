@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile, readdir } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
 import { documentHTML, measurePaints } from './motion.mjs';
+import { movingPage } from './sustained-page.mjs';
+import { observeSustained } from './sustained-viewer.mjs';
 import { promisify } from 'node:util';
 import { execFile } from 'node:child_process';
 import { spawnSync } from 'node:child_process';
@@ -12,7 +14,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { withSharedContext } from '../../web/scripts/browser/client.mjs';
 
 const run = process.env.REPLAY_NAME;
-assert.match(run, /^mv-\d+-\d+$/);
+assert.match(run, /^mv-\d+-\d+(?:-r[1-3])?$/);
 const runtime = '/tmp/chiso-' + run;
 const base = 'http://127.0.0.1:8341';
 const out = process.env.REPLAY_OUTPUT;
@@ -20,6 +22,8 @@ const report = {sha:process.env.GITHUB_SHA, run, frames:[]};
 const files = await readdir(runtime, {recursive:true});
 const server = JSON.parse(await readFile(path.join(runtime,files.find(p => p.endsWith('/server.url')))));
 assert.ok([base,'http://localhost:8341'].includes(server.url));
+const sustained = Boolean(process.env.REPLAY_MOTION_CASE);
+let journal, arm;
 let loads = 0;
 report.inputEvents=[];
 async function waitEvent(after, predicate) {
@@ -32,6 +36,15 @@ async function waitEvent(after, predicate) {
 }
 const nextSeq=()=>1+Math.max(-1,...report.inputEvents.map(e=>e.seq));
 const source = createServer((req,res) => {
+  if (sustained && req.url === '/start-motion') { arm=res; return; }
+  if (sustained && req.url === '/journal' && req.method === 'POST') {
+    let body='';
+    req.setEncoding('utf8').on('data', chunk=>body+=chunk).on('end', ()=>{
+      journal=JSON.parse(body);
+      res.writeHead(204).end();
+    });
+    return;
+  }
   if (req.url === '/event' && req.method==='POST') {
     let body='';
     req.setEncoding('utf8').on('data',chunk=>body+=chunk).on('end',()=>{
@@ -52,7 +65,7 @@ const source = createServer((req,res) => {
   if (req.url !== '/document') return res.writeHead(404).end();
   loads++;
   res.writeHead(200,{'content-type':'text/html','cache-control':'no-store'});
-  res.end(documentHTML(randomUUID()));
+  res.end(sustained ? movingPage(randomUUID(),false) : documentHTML(randomUUID()));
 });
 await new Promise(resolve => source.listen(0,'127.0.0.1',resolve));
 const sourceURL = 'http://127.0.0.1:'+source.address().port+'/document';
@@ -166,7 +179,7 @@ async function observeMotion(page) {
 const state=async()=>(await mcp('evaluate',{id:report.target,script:
   'return {marker:document.documentElement.dataset.load, draft:document.querySelector("#draft")?.value}'})).value;
 const paint=async color=>mcp('evaluate',{id:report.target,script:`document.documentElement.style.background=${JSON.stringify(color)}; return true;`});
-try {
+async function observeViewers() {
   await withSharedContext({owner:run}, async({context})=>{
     const desktop=await context.newPage();
     await desktop.goto(base);
@@ -179,13 +192,19 @@ try {
         if(m.type==='workspace-created')resolve(m.workspaceId);else reject(Error(m.type));};
     }),randomUUID());
     report.chat=process.env.REPLAY_OWNER_CHAT;
-    const peer=await createChat(desktop);
+    const peer=sustained ? null : await createChat(desktop);
     report.target=(await mcp('new_tab',{background:true,url:sourceURL})).id;
     assert.equal((await mcp('tabs')).tabs[0].id,report.target);
     for(let i=0;i<50 && !(await state())?.marker;i++) await delay(200);
     assert.equal((await state()).draft,'');
     report.before=await state();
     assert.ok(report.before.marker);assert.equal(report.before.draft,'');
+    if(sustained) {
+      await mcp('type',{id:report.target,selector:'#draft',text:'Mac motion draft'});
+      await prepareForeground();
+      return observeSustained({desktop,report,openPane,native,nativeProbe,foregroundState,
+        state,requests,run,out,getJournal:()=>journal,startMotion:()=>arm.end('start')});
+    }
     await prepareForeground();
     await openPane(desktop,1360,860);
     await sample(desktop,'desktop red',[190,48,72]);
@@ -439,6 +458,11 @@ try {
       report.disconnectUp=await waitEvent(disconnectDown.seq+1,e=>e.type==='mouseup').catch(()=>null);
     });
   });
+  if(sustained) {
+    assert.equal(loads,1);
+    report.passed=true;
+    return;
+  }
   await delay(500);
   report.idleStart=await requests();
   await delay(1800);
@@ -504,6 +528,9 @@ try {
   for(const up of [report.captureLostUp,report.releasedUp,report.disconnectUp])
     assert.ok(up?.trusted && up.buttons===0 && up.target!=='mark','missing cancellation release');
   report.passed=true;
+}
+try {
+  await observeViewers();
 } catch(error) {
   report.error=String(error);
   throw error;

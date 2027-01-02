@@ -248,7 +248,9 @@ settings.write_text(json.dumps({"keepSessionsOnQuit":False,
                                "serverURL":f"http://127.0.0.1:{proxy.server_port}/"})+'\n')
 log = Path(os.environ["RUNNER_TEMP"]) / "chiso-browser-control.log"
 captures = Path(os.environ["RUNNER_TEMP"]) / "chiso-browser-captures"
-captures.mkdir(exist_ok=True)
+if os.environ.get("REPLAY_MOTION_CASE"):
+    captures /= "r" + str(int(os.environ["REPLAY_MOTION_CASE"]))
+captures.mkdir(parents=True, exist_ok=True)
 expect_reduced = os.environ.get("MUXTERM_VERIFY_REDUCED_MOTION") == "1"
 helper = home / "verify-browser-focus"
 
