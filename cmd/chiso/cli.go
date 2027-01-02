@@ -81,6 +81,7 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "  chiso session read <id>   Print the tail of an agent session's transcript")
 	fmt.Fprintln(w, "  chiso session report      Publish session state to the home view (any tool)")
 	fmt.Fprintln(w, "  chiso fleet               What every agent session is doing, all workspaces")
+	fmt.Fprintln(w, "  chiso factory <cmd>       start | run | resume | status durable software delivery")
 	fmt.Fprintln(w, "  chiso codex [args...]     Run Codex with chiso session reporting")
 	fmt.Fprintln(w, "  chiso claude [args...]    Run Claude with chiso session reporting")
 	fmt.Fprintln(w, "  chiso pane <cmd>          create | send | rename | close | resize")
@@ -256,6 +257,8 @@ func parseCommand(args []string) (Config, error) {
 		return Config{Mode: "spawn-lane", Args: args[1:]}, nil
 	case "fleet":
 		return Config{Mode: "fleet", Args: args[1:]}, nil
+	case "factory":
+		return Config{Mode: "factory", Args: args[1:]}, nil
 	case "layout":
 		return Config{Mode: "layout", Args: args[1:]}, nil
 	case "remote":

@@ -60,6 +60,11 @@ func main() {
 	cliRemote = cfg.Remote
 
 	switch cfg.Mode {
+	case "factory":
+		if err := runFactory(cfg.Args); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 	case "help":
 		printUsage(os.Stdout)
 	case "local":

@@ -7,6 +7,15 @@ description: Coordinate work among chiso chat sessions with durable work records
 
 Sessions are peers. Any authorized person or session can create work, start a session, or send a message. A coordinating role is a behavior you adopt for a task; it grants no special authority.
 
+For accepted software delivery spanning several independent attempts, the built-in
+`chiso factory` command can coordinate native planning, research, implementation
+and verification chats without an overarching goal. Prepare its JSON contract
+from the accepted request and project delivery policy, select an isolated worktree,
+and keep private run state outside git. See `docs/guides/software-factory.md` in the
+Chiso source for the command and report formats. Keep the origin conversation as
+the human engagement surface. A completed attempt never closes the outcome by
+itself. The controller must observe independent verification of all requirements.
+
 Continue ordinary requests in the current conversation. Questions, conversation and bounded tasks usually need neither Work nor a goal. Do not create records for every message. The agent selects useful tracking or continuation from accepted intent and maintains the bookkeeping; the human supplies scope and decisions, not ledger fields.
 
 - **Work** optionally records durable progress, ownership, handoffs and dependencies. Create `mode=tracking` Work in the current chat without a goal, validator or new execution. The owner defaults to the caller. Preserve acceptance and requested delivery in `brief` and `acceptance_criteria`; update them for relevant accepted corrections. Use the current `expected_revision` for updates and close with concrete `outcome`, `evidence`, completed plan and `status=done` when verified. Keep it active through recoverable failures; require review only when requested.
