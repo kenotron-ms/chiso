@@ -1,0 +1,64 @@
+// Binary bands have wide, uniform sample areas after JPEG compression.
+export function documentHTML(marker) {
+  return `<!doctype html><title>Shared Mac draft</title>
+  <style>
+    html{background:#be3048}
+    canvas{position:fixed;top:0;left:0;width:100vw;height:10vh;image-rendering:pixelated}
+    textarea{position:absolute;top:12vh}
+    button{position:absolute;top:24vh;left:18vw;width:160px;height:64px}
+  </style>
+  <canvas width="288" height="16"></canvas><textarea id="draft"></textarea>
+  <button id="mark">Mark this target</button>
+  <script>
+    document.documentElement.dataset.load=${JSON.stringify(marker)};
+    const ctx=document.querySelector('canvas').getContext('2d');
+    window.motion={count:0, callbacks:[], events:[]};
+    function paint(n) {
+      for(let i=0;i<18;i++) {
+        ctx.fillStyle=i===17 || (i>0 && ((n >> (i-1)) & 1)) ? 'white' : 'black';
+        ctx.fillRect(i*16,0,16,16);
+      }
+    }
+    function frame() {
+      motion.callbacks.push(Date.now());
+      if(motion.callbacks.length>8192) motion.callbacks.shift();
+      paint(++motion.count);
+      requestAnimationFrame(frame);
+    }
+    paint(0);
+    requestAnimationFrame(frame);
+    for(const type of ['mousedown','mouseup','click']) {
+      document.addEventListener(type, e => motion.events.push({
+        type, target:e.target.id, x:e.clientX, y:e.clientY, trusted:e.isTrusted, detail:e.detail
+      }),true);
+    }
+  </script>`;
+}
+
+// Read pixels after each real drawImage call on the passive viewer's canvas.
+// A redraw carrying the same counter is included in the transport cadence.
+export async function measurePaints(canvas) {
+  return canvas.evaluate(async el => {
+    const ctx=el.getContext('2d');
+    const decode=()=>{
+      const band=i=>ctx.getImageData(Math.floor(el.width*(i+0.5)/18),Math.floor(el.height/20),1,1).data[0];
+      if(band(0)>30 || band(17)<225) throw Error('missing counter guard bands');
+      let value=0;
+      for(let i=0;i<16;i++) if(band(i+1)>127) value+=2**i;
+      return value;
+    };
+    const initial=decode(), draws=[];
+    const start=Date.now(), clock=performance.now();
+    const drawImage=ctx.drawImage;
+    ctx.drawImage=function(...args) {
+      drawImage.apply(this,args);
+      draws.push({ms:performance.now()-clock,value:decode()});
+    };
+    try {
+      await new Promise(resolve=>setTimeout(resolve,5000));
+      return {start,end:Date.now(),elapsedMs:performance.now()-clock,initial,draws};
+    } finally {
+      delete ctx.drawImage;
+    }
+  });
+}

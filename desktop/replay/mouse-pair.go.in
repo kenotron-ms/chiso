@@ -1,0 +1,53 @@
+// Available only in the disposable replay build via its Go overlay.
+package main
+
+/*
+#cgo CFLAGS: -x objective-c
+#cgo LDFLAGS: -framework Cocoa -framework WebKit
+#import <Cocoa/Cocoa.h>
+#import <WebKit/WebKit.h>
+
+static int replayClick(void *pointer, double x, double y) {
+    WKWebView *view = (WKWebView *)pointer;
+    if (!view.window || !view.hidden) return NO;
+    NSPoint point = NSMakePoint(x, view.isFlipped ? y : NSHeight(view.bounds) - y);
+    if (!NSPointInRect(point, view.bounds)) return NO;
+    NSPoint location = [view convertPoint:point toView:nil];
+    NSTimeInterval time = NSProcessInfo.processInfo.systemUptime;
+    NSEvent *down = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDown location:location
+        modifierFlags:0 timestamp:time windowNumber:view.window.windowNumber context:nil
+        eventNumber:1 clickCount:1 pressure:1];
+    NSEvent *up = [NSEvent mouseEventWithType:NSEventTypeLeftMouseUp location:location
+        modifierFlags:0 timestamp:time windowNumber:view.window.windowNumber context:nil
+        eventNumber:2 clickCount:1 pressure:0];
+    if (!down || !up) return NO;
+    [view mouseDown:down];
+    [view mouseUp:up];
+    return YES;
+}
+*/
+import "C"
+
+import (
+	"errors"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+)
+
+// The normal IPC path already holds bridgeMu and checked chat/tab ownership.
+func (c *Companion) replayMousePair(command browserControlCommand) (any, error) {
+	if command.SessionID == "" {
+		return nil, errors.New("chat required")
+	}
+	c.mu.Lock()
+	tab := c.browserTabs[command.ID]
+	c.mu.Unlock()
+	if tab == nil {
+		return nil, errors.New("missing replay tab")
+	}
+	var sent bool
+	application.InvokeSync(func() {
+		sent = C.replayClick(tab.view, C.double(command.X), C.double(command.Y)) != 0
+	})
+	return map[string]bool{"sent": sent}, nil
+}

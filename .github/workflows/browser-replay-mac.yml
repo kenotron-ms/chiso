@@ -28,7 +28,9 @@ jobs:
         with:
           node-version: '22'
       - name: Build the candidate
-        run: desktop/build-mac.sh
+        run: |
+          python3 desktop/replay/build-overlay.py > "$RUNNER_TEMP/replay-overlay.json"
+          GOFLAGS="-overlay=$RUNNER_TEMP/replay-overlay.json" desktop/build-mac.sh
       - name: Prepare isolated dev-local and browser
         run: |
           go install github.com/air-verse/air@v1.65.3

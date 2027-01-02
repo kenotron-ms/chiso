@@ -1,7 +1,8 @@
 // Runs on a disposable Mac with a real native app and make dev-local.
 import assert from 'node:assert/strict';
 import { readFile, writeFile, readdir } from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { createServer, request } from 'node:http';
+import { documentHTML, measurePaints } from './motion.mjs';
 import { promisify } from 'node:util';
 import { execFile } from 'node:child_process';
 import { spawnSync } from 'node:child_process';
@@ -24,8 +25,7 @@ const source = createServer((req,res) => {
   if (req.url !== '/document') return res.writeHead(404).end();
   loads++;
   res.writeHead(200,{'content-type':'text/html','cache-control':'no-store'});
-  res.end(`<!doctype html><title>Shared Mac draft</title><style>html{background:#be3048}</style>
-    <textarea id="draft"></textarea><script>document.documentElement.dataset.load="${randomUUID()}"</script>`);
+  res.end(documentHTML(randomUUID()));
 });
 await new Promise(resolve => source.listen(0,'127.0.0.1',resolve));
 const sourceURL = 'http://127.0.0.1:'+source.address().port+'/document';
@@ -81,6 +81,44 @@ async function sample(page,label,expected) {
 async function requests() {
   return (await readFile(path.join(out,'snapshot-requests.txt'),'utf8')).split('\n').filter(Boolean).length;
 }
+async function nativeProbe(command) {
+  return new Promise((resolve,reject) => {
+    const req=request({socketPath:process.env.CHISO_BROWSER_CONTROL_SOCKET,path:'/action',method:'POST',
+      headers:{'Content-Type':'application/json'}},res=>{
+      let body='';
+      res.setEncoding('utf8').on('data',s=>body+=s).on('end',()=>{
+        if(res.statusCode!==200) return reject(Error(body));
+        try { resolve(JSON.parse(body)); } catch(error) { reject(error); }
+      });
+    });
+    req.on('error',reject);
+    req.end(JSON.stringify(command));
+  });
+}
+async function observeMotionAndClick(page) {
+  const evaluate=async script=>(await mcp('evaluate',{id:report.target,script})).value;
+  const selection=async()=>{
+    const {active,visible}=await nativeProbe({action:'tabs'});
+    return {active,visible};
+  };
+  report.selectionBefore=await selection();
+  assert.notEqual(report.selectionBefore.active,report.target);
+  const sample=await measurePaints(page.locator('chiso-browser-view canvas'));
+  const source=await evaluate(`
+    const rect=document.querySelector('#mark').getBoundingClientRect();
+    return {visibility:document.visibilityState,count:motion.count,
+      callbacks:motion.callbacks.filter(t=>t>=${sample.start} && t<${sample.end}),
+      point:{x:Math.round(rect.x+rect.width/2),y:Math.round(rect.y+rect.height/2)},
+      width:innerWidth,height:innerHeight,events:motion.events};
+  `);
+  report.motion={...sample,source};
+  assert.equal(source.events.length,0);
+  report.adapter=await nativeProbe({action:'replay_mouse_pair',sessionId:report.chat,id:report.target,...source.point});
+  // Observe the one dispatched pair. A missing event is a valid probe outcome.
+  await delay(500);
+  report.events=await evaluate('return motion.events');
+  report.selectionAfter=await selection();
+}
 const draft='Shared unsaved Mac draft';
 const state=async()=>(await mcp('evaluate',{id:report.target,script:
   'return {marker:document.documentElement.dataset.load, draft:document.querySelector("#draft")?.value}'})).value;
@@ -108,6 +146,7 @@ try {
     assert.ok(report.before.marker);assert.equal(report.before.draft,draft);
     await openPane(desktop,1360,860);
     await sample(desktop,'desktop red',[190,48,72]);
+    await observeMotionAndClick(desktop);
     await withSharedContext({owner:run+'-phone'}, async({context:phoneContext})=>{
       const phone=await phoneContext.newPage();
       await openPane(phone,390,844);
@@ -142,12 +181,16 @@ try {
   report.reattached=await mcp('tabs');
   assert.equal(report.reattached.tabs[0].id,report.target);
   assert.equal(report.reattached.visible,false);
+  report.eventsAfterReattach=(await mcp('evaluate',{id:report.target,script:'return motion.events'})).value;
   assert.equal(loads,1);
   const log=await readFile(path.join(out,'dev-local.log'),'utf8');
   report.starts=log.split('chat browser capture started: '+report.target).length-1;
   report.stops=log.split('chat browser capture stopped: '+report.target).length-1;
   assert.deepEqual([report.starts,report.stops],[2,2]);
   report.passed=true;
+} catch(error) {
+  report.error=String(error);
+  throw error;
 } finally {
   source.closeAllConnections();source.close();
   report.documentRequests=loads;
