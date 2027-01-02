@@ -58,6 +58,7 @@ def observe(socket_path, captures):
                "CHISO_BROWSER_CONTROL_SOCKET": str(relay_path),
                "GOCACHE": subprocess.check_output(["go","env","GOCACHE"],text=True).strip(),
                "CHISO_SDK_CHAT_SIDECAR": str(Path("desktop/replay/inference.mjs").resolve()),
+               "CHISO_CLAUDE_COMMAND": str(Path("sdk-chat/node_modules/@anthropic-ai/claude-agent-sdk-darwin-x64/claude").resolve()),
                "ANTHROPIC_API_KEY": "fixture-only", "CHISO_DISABLE_UPDATE_CHECK": "1",
                "CHISO_CHROMIUM_EXECUTABLE": "/missing-chromium-for-capability-probe",
                "CHISO_BROWSER_DIR": str(runtime.parent / (run + "-pool")),
