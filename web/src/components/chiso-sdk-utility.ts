@@ -807,7 +807,7 @@ export class ChisoSDKUtility extends LitElement {
     if(tab.browserHost==='@choose')return false;
     const state=this.browserStates.get(tab.id);
     if(tab.browserHost!==undefined)return !tab.url||!!state?.connected&&state.stream?.owner?.id===state.clientID;
-    return !window.__chisoDesktopBrowser?.streaming||!state?.stream||!!state.stream.owner?.native||!state.stream.owner&&state.nativeDirect!==false;
+    return !tab.url||!window.__chisoDesktopBrowser?.streaming||!state?.stream||!!state.stream.owner?.native;
   }
   private browserHostLabel(tab:UtilityTab){return tab.browserHost===undefined?'Local':tab.browserHost==='@choose'?'Browser':this.browserStates.get(tab.id)?.stream?.host||this.browserSources.get(tab.browserHost)?.host||tab.browserHost||'Remote';}
   private browserControlLabel(tab:UtilityTab){const mine=this.browserMine(tab),host=this.browserHostLabel(tab),owner=this.browserStates.get(tab.id)?.stream?.owner;return mine?'Release control of '+host:owner?'Take control from '+owner.name:'Take control of '+host;}
