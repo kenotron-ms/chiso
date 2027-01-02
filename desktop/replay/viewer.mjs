@@ -163,7 +163,6 @@ async function observeMotion(page) {
   `});
   report.motion={...sample,source};
 }
-const draft='Shared unsaved Mac draft';
 const state=async()=>(await mcp('evaluate',{id:report.target,script:
   'return {marker:document.documentElement.dataset.load, draft:document.querySelector("#draft")?.value}'})).value;
 const paint=async color=>mcp('evaluate',{id:report.target,script:`document.documentElement.style.background=${JSON.stringify(color)}; return true;`});
@@ -185,9 +184,8 @@ try {
     assert.equal((await mcp('tabs')).tabs[0].id,report.target);
     for(let i=0;i<50 && !(await state())?.marker;i++) await delay(200);
     assert.equal((await state()).draft,'');
-    await mcp('type',{id:report.target,selector:'#draft',text:draft});
     report.before=await state();
-    assert.ok(report.before.marker);assert.equal(report.before.draft,draft);
+    assert.ok(report.before.marker);assert.equal(report.before.draft,'');
     await prepareForeground();
     await openPane(desktop,1360,860);
     await sample(desktop,'desktop red',[190,48,72]);
@@ -209,10 +207,11 @@ try {
       const r=document.querySelector('#mark').getBoundingClientRect();
       const phrase=document.querySelector('#phrase').getBoundingClientRect();
       const scroll=document.querySelector('#scroller').getBoundingClientRect();
+      const draft=document.querySelector('#draft').getBoundingClientRect();
       const pt=(x,y)=>({x:x/innerWidth,y:y/innerHeight});
       return {x:r.x+r.width/2,y:r.y+r.height/2,w:innerWidth,h:innerHeight,
         start:pt(phrase.left+1,phrase.top+phrase.height/2),end:pt(phrase.right-1,phrase.top+phrase.height/2),
-        scroll:pt(scroll.left+60,scroll.top+40)};`});
+        field:pt(draft.x+12,draft.y+12), scroll:pt(scroll.left+60,scroll.top+40)};`});
     report.expected=target;
     const fraction={x:target.x/target.w,y:target.y/target.h};
     async function viewerPoint(p,fraction) {
@@ -230,6 +229,51 @@ try {
       await sample(phone,'phone red',[190,48,72]);
       await control(desktop,'Take control');
       report.desktopControl=[await toolbar(desktop,'Viewer 1','Release'),await toolbar(phone,'Viewer 1','Take control')];
+      report.edits=[];
+      async function expectEdit(label,value,caret=value.length) {
+        let editor;
+        for(let i=0;i<40;i++) {
+          editor=report.inputEvents.filter(e=>e.type==='editor').reduce((a,b)=>a.seq>b.seq?a:b,{seq:-1}).editor ?? {};
+          if(editor.value===value && editor.start===caret && editor.end===caret) break;
+          await delay(75);
+        }
+        report.edits.push({label,...editor});
+        assert.deepEqual([editor.value,editor.start,editor.end],[value,caret,caret],label);
+      }
+      const clickEditor=async(p)=>{
+        const {x,y}=await viewerPoint(p,target.field);
+        await p.mouse.click(x,y);
+      };
+      await clickEditor(desktop);
+      await expectEdit('empty','');
+      for(let i=1;i<=5;i++) {
+        await desktop.keyboard.type('draft'[i-1]);
+        await expectEdit('type '+i,'draft'.slice(0,i));
+      }
+      await desktop.keyboard.press('ArrowLeft'); await expectEdit('left','draft',4);
+      await desktop.keyboard.press('Backspace'); await expectEdit('delete','drat',3);
+      await desktop.keyboard.press('End'); await expectEdit('end','drat');
+      const pasted=' café\nsecond line', body='drat'+pasted;
+      await context.grantPermissions(['clipboard-read','clipboard-write'],{origin:base});
+      await desktop.evaluate(t=>navigator.clipboard.writeText(t),pasted);
+      await desktop.keyboard.press('Meta+v'); await expectEdit('paste',body);
+      const ime=await context.newCDPSession(desktop);
+      const preedit=t=>ime.send('Input.imeSetComposition',{text:t,selectionStart:t.length,selectionEnd:t.length});
+      await preedit('ni'); await expectEdit('preedit',body+'ni');
+      await ime.send('Input.insertText',{text:'你'}); await expectEdit('commit',body+'你');
+      await preedit('pending'); await expectEdit('unfinished',body+'你pending');
+      const displaced=await generation(desktop);
+      await control(phone,'Take control'); await toolbar(desktop,'Viewer 2','Take control');
+      await expectEdit('takeover',body+'你');
+      await clickEditor(phone); await phone.keyboard.press('Meta+ArrowDown'); await phone.keyboard.type('!');
+      report.finalDraft=body+'你!';
+      await expectEdit('successor',report.finalDraft);
+      await ime.send('Input.insertText',{text:'late'}); await ime.detach();
+      const lateCommit=()=>desktop.locator('chiso-browser-view').evaluate((el,g)=>
+        el.socket.send(JSON.stringify({type:'commit',text:'late',generation:g})),displaced);
+      await lateCommit(); await delay(250); await expectEdit('late commit',report.finalDraft);
+      await control(desktop,'Take control'); await toolbar(phone,'Viewer 1','Take control');
+      await lateCommit(); await delay(250); await expectEdit('stale after reacquisition',report.finalDraft);
       const first=await generation(desktop);
       const scroll=await viewerPoint(desktop,target.scroll);
       await desktop.mouse.move(scroll.x,scroll.y);
@@ -243,6 +287,7 @@ try {
       await delay(300);
       report.focusAfterKey=await foregroundState();
       assert.equal(report.focusAfterKey.value,'ab');
+      await expectEdit('local key',report.finalDraft);
       await desktop.screenshot({path:path.join(out,'desktop.png')});
       const button=await viewerPoint(desktop,fraction);
       await desktop.mouse.move(button.x,button.y);
@@ -365,7 +410,7 @@ try {
     'desktop/replay/reattach.sh'],{env:{...process.env,VIEW_URL:chatURL(),VIEW_TARGET:report.target},timeout:65000});
   assert.ok(cli.stdout.includes('Retained blue frame'),cli.stdout);
   report.after=await state();
-  assert.deepEqual(report.after,report.before);
+  assert.deepEqual(report.after,{marker:report.before.marker,draft:report.finalDraft});
   report.reattached=await mcp('tabs');
   assert.equal(report.reattached.tabs[0].id,report.target);
   assert.equal(report.reattached.visible,false);

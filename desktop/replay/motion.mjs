@@ -24,7 +24,15 @@ export function documentHTML(marker) {
         ctx.fillRect(i*16,0,16,16);
       }
     }
+    let lastEditor='';
     function frame() {
+      const e=document.querySelector('#draft');
+      const editor={value:e.value,start:e.selectionStart,end:e.selectionEnd,field:document.activeElement?.id};
+      const snapshot=JSON.stringify(editor);
+      if (snapshot!==lastEditor) {
+        lastEditor=snapshot;
+        record({type:'editor',editor});
+      }
       motion.callbacks.push(Date.now());
       if(motion.callbacks.length>8192) motion.callbacks.shift();
       paint(++motion.count);
@@ -36,6 +44,11 @@ export function documentHTML(marker) {
       record({type:'activation', target:e.currentTarget.id, count:Number(e.currentTarget.dataset.count)});
       document.documentElement.style.background='#287c50';
     };
+    for (const type of ['beforeinput','input','compositionstart','compositionupdate','compositionend']) {
+      document.querySelector('#draft').addEventListener(type,e=>record({
+        type,data:e.data,inputType:e.inputType,trusted:e.isTrusted
+      }));
+    }
     paint(0);
     requestAnimationFrame(frame);
     function record(event) {

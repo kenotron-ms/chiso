@@ -28,8 +28,10 @@ func (c *Companion) handleBrowserViewer(w http.ResponseWriter, r *http.Request) 
 		Viewer, Generation           uint64
 		X, Y                         *float64
 		DeltaX, DeltaY               float64
+		Key, Text                    string
+		Modifiers                    int
 	}
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048)).Decode(&cmd) != nil ||
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 128<<10)).Decode(&cmd) != nil ||
 		cmd.Viewer == 0 || cmd.SessionID == "" || !strings.HasPrefix(cmd.ID, cmd.SessionID+":") {
 		http.Error(w, "Invalid viewer", 400)
 		return
@@ -49,6 +51,10 @@ func (c *Companion) handleBrowserViewer(w http.ResponseWriter, r *http.Request) 
 	case "release":
 		if state.Controller == cmd.Viewer {
 			state.set(0, false)
+		}
+	case "keyDown", "text", "commit", "preedit", "blur":
+		if state.Controller == cmd.Viewer && state.Generation == cmd.Generation && len(cmd.Key) <= 128 && cmd.Modifiers&^15 == 0 {
+			tab.viewerEdit(cmd.Action, cmd.Key, cmd.Text, cmd.Modifiers)
 		}
 	case "click", "down", "move", "up", "wheel", "cancel":
 		if state.Controller != cmd.Viewer || state.Generation != cmd.Generation {

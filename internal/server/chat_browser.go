@@ -36,13 +36,14 @@ type browserCommand struct {
 }
 
 type browserTab struct {
-	CanPointer bool      `json:"canPointer,omitempty"`
-	CanClick   bool      `json:"canClick,omitempty"`
-	HostID     string    `json:"hostId"`
-	SessionID  string    `json:"sessionId"`
-	ID         target.ID `json:"id"`
-	URL        string    `json:"url"`
-	Title      string    `json:"title"`
+	CanKeyboard bool      `json:"canKeyboard,omitempty"`
+	CanPointer  bool      `json:"canPointer,omitempty"`
+	CanClick    bool      `json:"canClick,omitempty"`
+	HostID      string    `json:"hostId"`
+	SessionID   string    `json:"sessionId"`
+	ID          target.ID `json:"id"`
+	URL         string    `json:"url"`
+	Title       string    `json:"title"`
 }
 
 type browserListing struct {

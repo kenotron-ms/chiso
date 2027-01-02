@@ -8,7 +8,7 @@ import '../ui/button.js';
 import { type ChisoUISelect } from '../ui/select.js';
 import '../ui/select.js';
 
-interface ViewTab { canPointer?:boolean; canClick?:boolean; id:string; hostId:string; url:string; title:string }
+interface ViewTab { canKeyboard?:boolean; canPointer?:boolean; canClick?:boolean; id:string; hostId:string; url:string; title:string }
 
 interface FrameViewport { cssWidth:number; cssHeight:number }
 
@@ -461,7 +461,7 @@ export class ChisoBrowserView extends LitElement {
     <div class="viewport"><canvas ?controlled=${this.hasControl}
       @pointerdown=${this.pointer} @pointermove=${this.pointer} @pointerup=${this.pointer}
       @pointercancel=${this.pointer} @lostpointercapture=${this.pointer} @wheel=${this.wheel} ?hidden=${!!this.status} aria-label="Shared browser page"></canvas>
-      ${!mac && this.hasControl && !this.status ? keyed(this.control!.generation, html`<textarea
+      ${(!mac || selected?.canKeyboard) && this.hasControl && !this.status ? keyed(this.control!.generation, html`<textarea
         aria-label="Shared page keyboard" data-generation=${this.control!.generation} autocapitalize="off"
         autocomplete="off" spellcheck="false" @keydown=${this.key} @keyup=${this.key} @beforeinput=${this.beforeInput}
         @compositionstart=${this.composition} @compositionupdate=${this.composition} @compositionend=${this.composition}

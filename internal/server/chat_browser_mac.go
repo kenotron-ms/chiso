@@ -102,7 +102,14 @@ func (cast *tabCast) syncMacState(state viewerState) {
 
 func (cast *tabCast) macCommand(ctx context.Context, viewer uint64, action string, input viewerInput) error {
 	m := cast.mac
-	cmd := map[string]any{"sessionId": m.chat, "id": m.id, "lease": m.lease, "viewer": viewer, "action": action, "generation": input.Generation, "x": input.X, "y": input.Y, "deltaX": input.DeltaX, "deltaY": input.DeltaY}
+	cmd := struct {
+		viewerInput
+		SessionID string    `json:"sessionId"`
+		ID        target.ID `json:"id"`
+		Lease     string    `json:"lease"`
+		Viewer    uint64    `json:"viewer"`
+		Action    string    `json:"action"`
+	}{input, m.chat, m.id, m.lease, viewer, action}
 	var state viewerState
 	if err := macBrowserRequest(ctx, m.client, "/viewer", cmd, &state); err != nil {
 		return err

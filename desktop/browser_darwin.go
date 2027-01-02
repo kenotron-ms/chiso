@@ -112,6 +112,7 @@ static const NSInteger viewerCancelScreenX = -1048576;
     BOOL captureOnly;
     BOOL viewerControlled;
     BOOL viewerButtonDown;
+    BOOL viewerComposing;
     uint64_t viewerGeneration;
     NSInteger viewerEventNumber;
     NSArray* appRegions;
@@ -155,6 +156,12 @@ static const NSInteger viewerCancelScreenX = -1048576;
         case NSEventTypeLeftMouseUp: [super mouseUp:event]; break;
         default: break;
     }
+}
+- (void)cancelViewerComposition {
+    if (!viewerComposing) return;
+    viewerComposing = NO;
+    id<NSTextInputClient> client = (id<NSTextInputClient>)self;
+    [client setMarkedText:@"" selectedRange:NSMakeRange(0, 0) replacementRange:NSMakeRange(NSNotFound, 0)];
 }
 - (void)cancelViewerPointer {
     if (!viewerButtonDown) return;
@@ -321,10 +328,62 @@ static bool browserViewerInput(void* pointer, const char* action, double x, doub
     return [(ChisoUtilityBrowser*)pointer viewerInput:[NSString stringWithUTF8String:action] x:x y:y dx:dx dy:dy];
 }
 
+// Deliver editing to the target view directly. Sending a key through the
+// application or its input context could edit the local first responder.
+static void browserViewerEdit(void* pointer, const char* actionName, const char* keyName,
+                              const char* bytes, size_t length, int modifiers) {
+    ChisoUtilityBrowser* view = (ChisoUtilityBrowser*)pointer;
+    if (!view->viewerControlled) return;
+    NSString* action = [NSString stringWithUTF8String:actionName];
+    NSString* text = [[[NSString alloc] initWithBytes:bytes length:length encoding:NSUTF8StringEncoding] autorelease];
+    id<NSTextInputClient> client = (id<NSTextInputClient>)view;
+    NSRange selection = NSMakeRange(NSNotFound, 0);
+    if ([action isEqualToString:@"blur"] || ([action isEqualToString:@"commit"] && !text.length)) {
+        [view cancelViewerComposition];
+    } else if ([action isEqualToString:@"preedit"]) {
+        if (text.length) {
+            [client setMarkedText:text selectedRange:NSMakeRange(text.length, 0) replacementRange:selection];
+            view->viewerComposing = YES;
+        } else {
+            [view cancelViewerComposition];
+        }
+    } else if ([action isEqualToString:@"text"] || [action isEqualToString:@"commit"]) {
+        [client insertText:text replacementRange:selection];
+        view->viewerComposing = NO;
+    } else {
+        NSString* key = [NSString stringWithUTF8String:keyName];
+        BOOL shift = (modifiers & 8) != 0, meta = (modifiers & 4) != 0, word = (modifiers & 3) != 0;
+        if ([key isEqualToString:@"Enter"]) { [view insertNewline:nil]; return; }
+        if (text.length) { [client insertText:text replacementRange:selection]; return; }
+        if (meta && [key.lowercaseString isEqualToString:@"a"]) { [view selectAll:nil]; return; }
+        if ([key isEqualToString:@"Backspace"]) {
+            if (meta) [view deleteToBeginningOfLine:nil]; else if (word) [view deleteWordBackward:nil]; else [view deleteBackward:nil];
+            return;
+        }
+        if ([key isEqualToString:@"Delete"]) {
+            if (word) [view deleteWordForward:nil]; else [view deleteForward:nil];
+            return;
+        }
+        // Only these editing commands may be sent to the view.
+        NSString* movement = @{
+            @"ArrowLeft":meta ? @"moveToBeginningOfLine" : word ? @"moveWordLeft" : @"moveLeft",
+            @"ArrowRight":meta ? @"moveToEndOfLine" : word ? @"moveWordRight" : @"moveRight",
+            @"ArrowUp":meta ? @"moveToBeginningOfDocument" : @"moveUp",
+            @"ArrowDown":meta ? @"moveToEndOfDocument" : @"moveDown",
+            @"Home":@"moveToBeginningOfLine", @"End":@"moveToEndOfLine"
+        }[key];
+        if (movement) {
+            SEL selector = NSSelectorFromString([movement stringByAppendingString:shift ? @"AndModifySelection:" : @":"]);
+            [view performSelector:selector withObject:nil];
+        }
+    }
+}
+
 static void browserShow(void* pointer, bool show, bool capturing, bool controlled, uint64_t generation) {
     ChisoUtilityBrowser* browser = (ChisoUtilityBrowser*)pointer;
     if (browser->viewerGeneration != generation) {
         [browser cancelViewerPointer];
+        [browser cancelViewerComposition];
         browser->viewerGeneration = generation;
     }
     if (controlled && !browser->viewerControlled) {
@@ -453,6 +512,16 @@ func (c *Companion) browserScreenshot(id string) (string, error) {
 		browserResultCancel(requestID)
 		return "", errors.New("browser screenshot timed out")
 	}
+}
+
+func (tab *browserTab) viewerEdit(action, key, text string, modifiers int) {
+	name, keyName, value := C.CString(action), C.CString(key), C.CString(text)
+	defer C.free(unsafe.Pointer(name))
+	defer C.free(unsafe.Pointer(keyName))
+	defer C.free(unsafe.Pointer(value))
+	application.InvokeSync(func() {
+		C.browserViewerEdit(tab.view, name, keyName, value, C.size_t(len(text)), C.int(modifiers))
+	})
 }
 
 func (tab *browserTab) viewerInput(action string, x, y, dx, dy float64) bool {
@@ -631,6 +700,7 @@ func (c *Companion) browserAction(id string, action string, address string) erro
 }
 
 type browserTabState struct {
+	CanKeyboard  bool                 `json:"canKeyboard"`
 	CanPointer   bool                 `json:"canPointer"`
 	CanClick     bool                 `json:"canClick"`
 	Control      browserViewerControl `json:"control"`
@@ -653,7 +723,7 @@ func (c *Companion) browserState() (string, []browserTabState) {
 	application.InvokeSync(func() {
 		for _, tab := range tabs {
 			urlValue, titleValue := C.browserURL(tab.view), C.browserTitle(tab.view)
-			states = append(states, browserTabState{CanClick: true, CanPointer: true, Control: tab.control, ID: tab.id, URL: C.GoString(urlValue), Title: C.GoString(titleValue), CanGoBack: bool(C.browserCanGoBack(tab.view)), CanGoForward: bool(C.browserCanGoForward(tab.view))})
+			states = append(states, browserTabState{CanClick: true, CanPointer: true, CanKeyboard: true, Control: tab.control, ID: tab.id, URL: C.GoString(urlValue), Title: C.GoString(titleValue), CanGoBack: bool(C.browserCanGoBack(tab.view)), CanGoForward: bool(C.browserCanGoForward(tab.view))})
 			C.free(unsafe.Pointer(urlValue))
 			C.free(unsafe.Pointer(titleValue))
 		}

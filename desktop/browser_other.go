@@ -10,6 +10,8 @@ type browserTab struct {
 	control  browserViewerControl
 }
 
+func (*browserTab) viewerEdit(string, string, string, int) {}
+
 func (*browserTab) viewerInput(string, float64, float64, float64, float64) bool { return false }
 
 type browserTabState struct {
