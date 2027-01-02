@@ -18,9 +18,17 @@ On the same candidate, Intel Mac CI retained the WKWebView through reattachment 
 
 ## Intel Mac sustained motion
 
-The isolated Intel job at `2e7ebefb` built the same product with a sustained-motion fixture. A visible standalone WKWebView at 1280 × 800 CSS, DPR 1, generated 888 source IDs in 30 seconds. The one-second counts ranged from 25 to 31. The median interval was 33 ms, p95 was 37 ms and the longest was 166 ms. A compositor screenshot decoded ID 48 between source readings 22 and 74. Core Graphics and System Information both reported 1920 × 1080 at 30 Hz. The leased headless viewer had no physical presentation feedback. This configuration failed 60 fps qualification.
+Intel run 53332031586 exercised the repaired fixture at `895deb0e` on macOS 26.7.3. The visible standalone WKWebView generated 898 IDs in 30 seconds on the runner’s 1920 × 1080, 30 Hz virtual display. A window screenshot decoded ID 39 between source reads 28 and 42. Each closed-pane run used a fresh chat and streamed its retained WKWebView over loopback to the Browser utility. The source, decoded image and canvas measured 1280 × 800 at DPR 1. [Native measurement artifact](https://github.com/kenotron-ms/chiso/actions/runs/53332031586/artifacts/18480067120)
 
-Two closed-pane attempts reached the 1280 × 800 canvas in the actual utility and preserved foreground typing, then a shadowed journal variable stopped the fixture before measurement. The other attempt found port 8341 unavailable at startup. No sustained native stream intervals or reconnect results were collected. The corrected recorder subsequently completed a Linux loopback run with 1,668 of 1,800 generated IDs drawn. The port wait and the three native stream measurements still need an Intel rerun. A 60 Hz output with observable presentation is needed for the acceptance measurement. [Intel Mac artifact](https://github.com/kenotron-ms/chiso/actions/runs/53329221787/artifacts/18478198457)
+| 30-second run | Source IDs | Distinct IDs drawn | Missing IDs | p95 between canvas changes | Longest hold |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 897 | 105 | 792 | 307.9 ms | 333.9 ms |
+| 2 | 900 | 104 | 796 | 307.3 ms | 390.5 ms |
+| 3 | 900 | 101 | 799 | 330.1 ms | 377.1 ms |
+
+Every measured second had three or four distinct canvas updates. No matched ID repeated or arrived out of order. **Native streaming failed the 60 fps target.** The headless viewer supplied no compositor feedback identifying presented pixels, so presented-frame counts remain unmeasured.
+
+In each case the other native tab kept typing focus, snapshot requests stopped after the last viewer closed, and a fresh viewer recovered the same tab, marker and draft after one document request. All three browser pools drained. The fixture’s final native quit request timed out in each case. The earlier fixture generated 888 IDs in its visible control. A journal error and a port conflict left it without closed-pane measurements. [Earlier fixture artifact](https://github.com/kenotron-ms/chiso/actions/runs/53329221787/artifacts/18478198457)
 
 ## Initial capture comparison
 
