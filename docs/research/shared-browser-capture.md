@@ -209,3 +209,11 @@ At `d194723c`, losing capture or transferring control during a top-left press ea
 Two fresh Linux dev-local runs delivered zero button activations and zero document clicks for each interruption, including capture loss followed immediately by pointer-up. The successor moved with `buttons=0`, clicked the same corner once and selected “Select these exact words”. Same-origin and cross-origin frame buttons also received zero cancellation clicks. Their cleanup mouse-up landed in the parent document.
 
 Spacing the canvas away from the divider and toolbar on touch-capable viewers let all four emulated taps reach the intended buttons at 512 × 512 and 390 × 735 CSS pixels. The phone toolbar had zero horizontal overflow. Reattachment returned the original tab and load marker after one document request per run. Physical touch and native Mac cancellation remain unqualified by this pass.
+
+### Cancelled Mac viewer presses
+
+The retained WKWebView receives a mouse-up at a reserved off-display screen coordinate when a viewer loses a press. A document-start listener in the isolated content world consumes the resulting marked click before page listeners or default activation. Page handlers still receive the original press and the cleanup mouse-up.
+
+On Intel macOS 26.7.3, candidate `b36c8d46` recorded zero button activations and zero document clicks for each interruption: capture loss before movement, takeover during a drag, Release and disconnect. The former controller's late release added zero source events. The successor's first move had `buttons=0`, its deliberate tap activated the same button once at (174, 226), and its drag selected “Select these exact words”. The separate native field kept focus and the value `ab`. Reattachment retained the tab ID, load marker and unsaved draft across one document request and two capture starts and stops. The phone used emulated touch. The fixture exercised a top-level WKWebView document. [Intel Mac run](https://github.com/kenotron-ms/chiso/actions/runs/53311085321) and [inspected artifact](https://github.com/kenotron-ms/chiso/actions/runs/53311085321/artifacts/18471214559).
+
+The Linux regression also recorded zero activations and zero document clicks for capture loss and takeover, one deliberate activation and all four phone-width corner hits. Go build, Go vet and frontend check:fast passed.
