@@ -456,6 +456,7 @@ func New(cfg Config) *Server {
 	s.mux.Handle("POST /api/sdk-chat-purges", protect(http.HandlerFunc(s.handleSDKChatPurge)))
 	s.mux.Handle("GET /api/sdk-chat-purges/{batch}", protect(http.HandlerFunc(s.handleSDKChatPurge)))
 	s.mux.Handle("POST /api/sdk-chat-purges/{batch}", protect(http.HandlerFunc(s.handleSDKChatPurge)))
+	s.mux.Handle(browserViewRoute, protect(http.HandlerFunc(s.handleChatBrowserView)))
 	s.mux.Handle("GET /api/sdk-chats/{id}/browser", protect(http.HandlerFunc(s.handleChatBrowser)))
 	s.mux.Handle("POST /api/sdk-chats/{id}/browser", protect(http.HandlerFunc(s.handleChatBrowser)))
 	s.mux.Handle("GET /api/browser-context", protect(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -50,6 +50,7 @@ type chatBrowser struct {
 	root   context.Context
 	stop   context.CancelFunc
 	idle   *time.Timer
+	casts  map[target.ID]*tabCast
 }
 
 func (s *Server) browserForRequest(r *http.Request) (*chatBrowser, string, int) {
