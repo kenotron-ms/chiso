@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"math"
 	"sync"
 	"time"
 
@@ -19,6 +20,7 @@ type tabControl struct {
 	generation    uint64
 	changed       chan struct{}
 	width, height int64 // last requested viewport, in CSS pixels
+	density       float64
 	held          bool
 	composing     bool
 	keys          map[string]input.DispatchKeyEventParams
@@ -83,6 +85,7 @@ type viewerInput struct {
 	Generation uint64   `json:"generation"`
 	Width      int64    `json:"width"`
 	Height     int64    `json:"height"`
+	Density    float64  `json:"dpr"`
 	X          *float64 `json:"x"`
 	Y          *float64 `json:"y"`
 	DeltaX     float64  `json:"deltaX"`
@@ -128,15 +131,37 @@ func (cast *tabCast) cancelPointerLocked() error {
 	return err
 }
 
-// Chromium renders at one device pixel per CSS pixel for the shared stream.
-func (cast *tabCast) resizeLocked(width, height int64) error {
+// Limit the backing surface independently of the CSS layout. Round both
+// budget dimensions down so Chromium rounding to whole pixels still fits.
+func captureDensity(width, height int64, requested float64) float64 {
+	const maxPixels = 4 * 1024 * 1024
+	// Older viewers omit DPR.
+	if requested <= 0 {
+		requested = 1
+	}
+	w, h := float64(width), float64(height)
+	scale := min(max(requested, 0.5), 4)
+	if math.Ceil(w*scale)*math.Ceil(h*scale) <= maxPixels {
+		return scale
+	}
+	limit := math.Sqrt(maxPixels / (w * h))
+	return math.Min(math.Floor(w*limit)/w, math.Floor(h*limit)/h)
+}
+
+func (cast *tabCast) resizeLocked(width, height int64, requested float64) error {
 	c := &cast.control
-	if width < 1 || height < 1 || width > 4096 || height > 4096 || (width == c.width && height == c.height) {
+	if width < 1 || height < 1 || width > 4096 || height > 4096 {
+		return nil
+	}
+	density := captureDensity(width, height, requested)
+	if width == c.width && height == c.height && density == c.density {
 		return nil
 	}
 	if err := cast.cancelPointerLocked(); err != nil {
 		return err
 	}
+	cast.metricsMu.Lock()
+	defer cast.metricsMu.Unlock()
 	call, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	// Re-arm the capture at the new surface size. A static document may
@@ -144,9 +169,23 @@ func (cast *tabCast) resizeLocked(width, height int64) error {
 	if _, err := cdp.Call(call, cast.target, page.StopScreencast, cdp.Empty{}); err != nil {
 		return err
 	}
-	_, err := cdp.Call(call, cast.target, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{
-		Width: width, Height: height, DeviceScaleFactor: 1,
-	})
+	metrics := emulation.SetDeviceMetricsOverrideParams{Width: width, Height: height, DeviceScaleFactor: density}
+	// Set the compositor bounds at backing resolution, then remove the clip
+	// while preserving those bounds so ordinary document scrolling keeps working.
+	if density != 1 {
+		metrics.Viewport = &page.Viewport{Width: float64(width), Height: float64(height), Scale: 1}
+	}
+	_, err := cdp.Call(call, cast.target, emulation.SetDeviceMetricsOverride, metrics)
+	if err == nil && density != 1 {
+		metrics.Viewport = nil
+		metrics.Scale = density
+		metrics.DontSetVisibleSize = new(true)
+		_, err = cdp.Call(call, cast.target, emulation.SetDeviceMetricsOverride, metrics)
+	}
+	if err != nil {
+		cast.stop()
+		return err
+	}
 	// Keep passive viewers receiving frames even if the controller disconnects
 	// while the resize command is in flight.
 	restart, stop := context.WithTimeout(context.Background(), 2*time.Second)
@@ -155,9 +194,22 @@ func (cast *tabCast) resizeLocked(width, height int64) error {
 		cast.stop()
 		return startErr
 	}
-	if err == nil {
-		c.width, c.height = width, height
+	c.width, c.height, c.density = width, height, density
+	return nil
+}
+
+// Detaching resets DPR to the host default. Restore CSS-sized bounds first
+// so the retained document keeps its layout after the final viewer leaves.
+func (cast *tabCast) restoreLayout(ctx context.Context) error {
+	c := &cast.control
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.density == 0 || c.density == 1 {
+		return nil
 	}
+	_, err := cdp.Call(ctx, cast.target, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{
+		Width: c.width, Height: c.height, DeviceScaleFactor: 1,
+	})
 	return err
 }
 
@@ -172,7 +224,7 @@ func (cast *tabCast) handleInput(ctx context.Context, viewer uint64, msg viewerI
 	case "keyDown", "keyUp", "text", "preedit", "commit", "blur":
 		return cast.keyboardLocked(msg)
 	case "resize":
-		return cast.resizeLocked(msg.Width, msg.Height)
+		return cast.resizeLocked(msg.Width, msg.Height, msg.Density)
 	case "cancel":
 		return cast.cancelPointerLocked()
 	}
@@ -182,11 +234,11 @@ func (cast *tabCast) handleInput(ctx context.Context, viewer uint64, msg viewerI
 	cast.mu.Lock()
 	g := cast.geometry
 	cast.mu.Unlock()
-	if g == nil || g.PageScaleFactor <= 0 || (c.width > 0 && (g.DeviceWidth != float64(c.width) || g.DeviceHeight != float64(c.height))) {
+	if g == nil || g.surface.PageScaleFactor <= 0 || (c.width > 0 && (g.Width != float64(c.width) || g.Height != float64(c.height))) {
 		return nil
 	}
-	width, height := g.DeviceWidth/g.PageScaleFactor, g.DeviceHeight/g.PageScaleFactor
-	event := input.DispatchMouseEventParams{X: *msg.X * width, Y: *msg.Y*height - g.OffsetTop/g.PageScaleFactor}
+	width, height := g.surface.DeviceWidth/g.surface.PageScaleFactor, g.surface.DeviceHeight/g.surface.PageScaleFactor
+	event := input.DispatchMouseEventParams{X: *msg.X * width, Y: *msg.Y*height - g.surface.OffsetTop/g.surface.PageScaleFactor}
 	if event.Y < 0 {
 		return nil
 	}
@@ -223,7 +275,9 @@ func (cast *tabCast) handleInput(ctx context.Context, viewer uint64, msg viewerI
 		}
 	case "wheel":
 		event.Type = input.DispatchMouseEventTypeMouseWheel
-		event.DeltaX, event.DeltaY = msg.DeltaX*width, msg.DeltaY*height
+		// Chromium scrolls by the requested CSS distance even on a dense surface.
+		event.DeltaX = msg.DeltaX * g.Width / g.surface.PageScaleFactor
+		event.DeltaY = msg.DeltaY * g.Height / g.surface.PageScaleFactor
 	default:
 		return nil
 	}

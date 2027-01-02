@@ -88,7 +88,9 @@ func (b *chatBrowser) start() error {
 	b.reset()
 	opts := []chromedp.ExecAllocatorOption{chromedp.Headless, chromedp.NoFirstRun, chromedp.NoDefaultBrowserCheck,
 		chromedp.Flag("no-sandbox", false), chromedp.Flag("disable-background-networking", true),
-		chromedp.StartTimeout(8 * time.Second)}
+		// Keep native compositor DIPs stable across host displays. Each tab
+		// receives its controller's DPR through the device metrics override.
+		chromedp.Flag("force-device-scale-factor", "1"), chromedp.StartTimeout(8 * time.Second)}
 	if path := os.Getenv("CHISO_CHROMIUM_EXECUTABLE"); path != "" {
 		opts = append(opts, chromedp.ExecPath(path))
 	}

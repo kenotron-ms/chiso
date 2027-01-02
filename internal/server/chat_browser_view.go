@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"math"
 	"net/http"
 	"sync"
 	"time"
@@ -19,6 +20,18 @@ import (
 )
 
 const browserControlProtocol = "chiso-browser-control.v1"
+const browserGeometryProtocol = "chiso-browser-control.v2"
+
+// Sent before the first JPEG of each new viewport size on v2 connections.
+type frameViewport struct {
+	Width  float64 `json:"cssWidth"`
+	Height float64 `json:"cssHeight"`
+}
+
+type frameGeometry struct {
+	frameViewport
+	surface *page.ScreencastFrameMetadata
+}
 
 const browserViewRoute = "GET /api/sdk-chats/{id}/browser/{host}/tabs/{tab}/view"
 
@@ -31,14 +44,15 @@ type tabCast struct {
 	done    chan struct{}
 	viewers int // guarded by chatBrowser.mu
 
-	mu       sync.Mutex
-	geometry *page.ScreencastFrameMetadata
-	latest   []byte
-	seq      uint64
-	changed  chan struct{}
+	metricsMu sync.Mutex // orders surface reads against device emulation changes
+	mu        sync.Mutex
+	geometry  *frameGeometry
+	latest    []byte
+	seq       uint64
+	changed   chan struct{}
 }
 
-func (cast *tabCast) publish(data []byte, geometry *page.ScreencastFrameMetadata) {
+func (cast *tabCast) publish(data []byte, geometry *frameGeometry) {
 	cast.mu.Lock()
 	defer cast.mu.Unlock()
 	cast.geometry = geometry
@@ -46,6 +60,27 @@ func (cast *tabCast) publish(data []byte, geometry *page.ScreencastFrameMetadata
 	cast.seq++
 	close(cast.changed)
 	cast.changed = make(chan struct{})
+}
+
+// Under device emulation Chromium reports screencast surface dimensions in
+// backing pixels. Publish only frames that belong to the applied CSS viewport.
+func (cast *tabCast) publishChromiumFrame(data []byte, metadata *page.ScreencastFrameMetadata) {
+	if metadata == nil {
+		return
+	}
+	c := &cast.control
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	viewport := frameViewport{metadata.DeviceWidth, metadata.DeviceHeight}
+	if c.width > 0 {
+		w, h := float64(c.width), float64(c.height)
+		// Fractional display scales round to whole backing pixels.
+		if math.Abs(metadata.DeviceWidth-w*c.density) >= 1 || math.Abs(metadata.DeviceHeight-h*c.density) >= 1 {
+			return
+		}
+		viewport = frameViewport{w, h}
+	}
+	cast.publish(data, &frameGeometry{frameViewport: viewport, surface: metadata})
 }
 
 func startScreencast(ctx context.Context, t *chromedp.Target) error {
@@ -58,7 +93,7 @@ func startScreencast(ctx context.Context, t *chromedp.Target) error {
 // Chromium suspends screencast frames for an occluded tab. Reading its surface
 // briefly wakes the compositor, which emits the normal frame and input geometry.
 // Each read can itself report visible then hidden, so rate-limit across events.
-func paintHiddenTab(ctx context.Context, t *chromedp.Target, visibility <-chan jsonv2.Value) error {
+func (cast *tabCast) paintHiddenTab(ctx context.Context, visibility <-chan jsonv2.Value) error {
 	var wake <-chan time.Time
 	var nextRead time.Time
 	for {
@@ -78,11 +113,15 @@ func paintHiddenTab(ctx context.Context, t *chromedp.Target, visibility <-chan j
 				wake = time.After(time.Until(nextRead))
 			}
 		case <-wake:
+			// A surface read temporarily changes Chromium's emulation transform.
+			// Let the read restore the old metrics before applying a resize.
+			cast.metricsMu.Lock()
 			read, cancel := context.WithTimeout(ctx, 2*time.Second)
-			err := t.Call(read, page.CommandCaptureScreenshot, page.CaptureScreenshotParams{
+			err := cast.target.Call(read, page.CommandCaptureScreenshot, page.CaptureScreenshotParams{
 				Format: page.CaptureScreenshotFormatJpeg, Quality: new(int64(10)), OptimizeForSpeed: new(true),
 			}, nil)
 			cancel()
+			cast.metricsMu.Unlock()
 			if err != nil {
 				return err
 			}
@@ -129,7 +168,7 @@ func startTabCast(root context.Context, id target.ID) (*tabCast, error) {
 	go func() {
 		defer close(paintDone)
 		defer unsubscribe()
-		if err := paintHiddenTab(ctx, t, visibility); err != nil && ctx.Err() == nil {
+		if err := cast.paintHiddenTab(ctx, visibility); err != nil && ctx.Err() == nil {
 			log.Printf("chat browser surface read: %v", err)
 			stop()
 		}
@@ -140,7 +179,7 @@ func startTabCast(root context.Context, id target.ID) (*tabCast, error) {
 			if err != nil {
 				break
 			}
-			cast.publish(frame.Data, frame.Metadata)
+			cast.publishChromiumFrame(frame.Data, frame.Metadata)
 			if _, err := cdp.Call(ctx, t, page.ScreencastFrameAck, page.ScreencastFrameAckParams{SessionID: frame.SessionID}); err != nil {
 				break
 			}
@@ -149,6 +188,11 @@ func startTabCast(root context.Context, id target.ID) (*tabCast, error) {
 		<-paintDone
 		shutdown, cancel := context.WithTimeout(targetCtx, 2*time.Second)
 		_, err := cdp.Call(shutdown, t, page.StopScreencast, cdp.Empty{})
+		if err == nil {
+			if restoreErr := cast.restoreLayout(shutdown); restoreErr != nil {
+				log.Printf("chat browser restore layout: %v", restoreErr)
+			}
+		}
 		cancel()
 		if err == nil {
 			log.Printf("chat browser capture stopped: %s", id)
@@ -242,7 +286,7 @@ func (s *Server) handleChatBrowserView(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{browserControlProtocol}})
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{browserGeometryProtocol, browserControlProtocol}})
 	if err != nil {
 		return
 	}
@@ -261,7 +305,7 @@ func (s *Server) handleChatBrowserView(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancel(r.Context())
 	// Only sockets that negotiate control receive an identity for this capture.
 	var viewer uint64
-	if host == chromiumHostID && conn.Subprotocol() == browserControlProtocol {
+	if host == chromiumHostID && conn.Subprotocol() != "" {
 		viewer = cast.control.newViewer()
 	}
 	// Includes JSON escaping for one bounded chunk of pasted text.
@@ -320,6 +364,7 @@ func (cast *tabCast) sendView(ctx context.Context, conn *websocket.Conn, viewer 
 	var sentControl <-chan struct{}
 	var seq uint64
 	var pending bool
+	var sentViewport frameViewport
 	for {
 		var controlChanged <-chan struct{}
 		if viewer != 0 {
@@ -338,11 +383,21 @@ func (cast *tabCast) sendView(ctx context.Context, conn *websocket.Conn, viewer 
 		var frameChanged <-chan struct{}
 		if pending {
 			cast.mu.Lock()
-			frame, next := cast.latest, cast.seq
+			frame, next, geometry := cast.latest, cast.seq, cast.geometry
 			frameChanged = cast.changed
 			cast.mu.Unlock()
 			if next != seq {
 				write, stop := context.WithTimeout(ctx, 5*time.Second)
+				if geometry != nil && conn.Subprotocol() == browserGeometryProtocol {
+					viewport := geometry.frameViewport
+					if viewport != sentViewport {
+						if err := wsjson.Write(write, conn, viewport); err != nil {
+							stop()
+							return
+						}
+						sentViewport = viewport
+					}
+				}
 				err := conn.Write(write, websocket.MessageBinary, frame)
 				stop()
 				if err != nil {

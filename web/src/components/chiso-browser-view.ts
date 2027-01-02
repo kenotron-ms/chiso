@@ -10,6 +10,8 @@ import '../ui/select.js';
 
 interface ViewTab { id:string; hostId:string; url:string; title:string }
 
+interface FrameViewport { cssWidth:number; cssHeight:number }
+
 interface ViewerControl { viewer:number; controller:number; generation:number }
 
 @customElement('chiso-browser-view')
@@ -24,6 +26,8 @@ export class ChisoBrowserView extends LitElement {
   @state() private status = 'Loading tabs…';
   @state() private control?: ViewerControl;
   private readonly viewportObserver = new ResizeObserver(() => this.resizeSource());
+  private paintedViewport?: FrameViewport;
+  private requestedDpr = 0;
   private requestedWidth = 0;
   private requestedHeight = 0;
   private composing = false;
@@ -151,23 +155,26 @@ export class ChisoBrowserView extends LitElement {
 
   private connect(tab:ViewTab) {
     this.disconnect();
+    this.paintedViewport = undefined;
     this.selected = tab.id;
     this.dispatchEvent(new CustomEvent('view-selected', {detail:tab.id}));
     this.status = 'Connecting…';
     const url = new URL(`${this.endpoint}/${encodeURIComponent(tab.hostId)}/tabs/${encodeURIComponent(tab.id)}/view`, location.href);
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-    const socket = this.socket = new WebSocket(url, tab.hostId === 'local-mac' ? [] : ['chiso-browser-control.v1']);
+    const socket = this.socket = new WebSocket(url, tab.hostId === 'local-mac' ? [] : ['chiso-browser-control.v2', 'chiso-browser-control.v1']);
+    let viewport:FrameViewport | undefined;
     socket.onopen = () => socket.send('next');
     socket.onmessage = async ({data}) => {
       try {
         if (this.socket !== socket) return;
         if (typeof data === 'string') {
-          const next = JSON.parse(data) as ViewerControl;
+          const next = JSON.parse(data) as ViewerControl | FrameViewport;
+          if ('cssWidth' in next) { viewport = next; return; }
           const changed = this.control?.generation !== next.generation;
           this.control = next;
           if (changed) {
             this.stopResizing();
-            if (this.hasControl) this.viewportObserver.observe(this.renderRoot.querySelector('.viewport')!);
+            if (this.hasControl) this.startResizing();
             this.clearPointer();
             this.composing = false;
           }
@@ -180,6 +187,7 @@ export class ChisoBrowserView extends LitElement {
           if (canvas.width !== image.width) canvas.width = image.width;
           if (canvas.height !== image.height) canvas.height = image.height;
           canvas.getContext('2d')!.drawImage(image, 0, 0);
+          this.paintedViewport = viewport ?? {cssWidth:image.width, cssHeight:image.height};
           this.status = '';
         } finally { image.close(); }
         if (socket.readyState === WebSocket.OPEN) socket.send('next');
@@ -200,7 +208,23 @@ export class ChisoBrowserView extends LitElement {
     return !!this.control && this.control.controller === this.control.viewer;
   }
 
+  // Monitor display changes even when the pane keeps its CSS dimensions.
+  private resolution?: MediaQueryList;
+  private watchDensity = () => {
+    this.resolution?.removeEventListener('change', this.watchDensity);
+    this.resolution = matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+    this.resolution.addEventListener('change', this.watchDensity);
+    this.resizeSource();
+  };
+
+  private startResizing() {
+    this.viewportObserver.observe(this.renderRoot.querySelector('.viewport')!);
+    this.watchDensity();
+  }
+
   private stopResizing() {
+    this.resolution?.removeEventListener('change', this.watchDensity);
+    this.resolution = undefined;
     this.viewportObserver.disconnect();
     this.requestedWidth = this.requestedHeight = 0;
   }
@@ -213,11 +237,13 @@ export class ChisoBrowserView extends LitElement {
     const scale = Math.min(1, 4096 / Math.max(viewport.clientWidth, viewport.clientHeight));
     const width = Math.max(1, Math.round(viewport.clientWidth * scale));
     const height = Math.max(1, Math.round(viewport.clientHeight * scale));
-    if (width === this.requestedWidth && height === this.requestedHeight) return;
+    const dpr = this.socket?.protocol === 'chiso-browser-control.v2' ? window.devicePixelRatio : 1;
+    if (width === this.requestedWidth && height === this.requestedHeight && dpr === this.requestedDpr) return;
     this.cancelPointer();
     this.requestedWidth = width;
     this.requestedHeight = height;
-    this.sendInput('resize', {width, height});
+    this.requestedDpr = dpr;
+    this.sendInput('resize', {width, height, dpr});
   }
 
   private toggleControl() {
@@ -248,7 +274,7 @@ export class ChisoBrowserView extends LitElement {
   private framePoint(event:MouseEvent) {
     const canvas = event.currentTarget as HTMLCanvasElement;
     // Wait for a frame from the requested viewport before admitting a gesture.
-    if (canvas.width !== this.requestedWidth || canvas.height !== this.requestedHeight) return;
+    if (this.paintedViewport?.cssWidth !== this.requestedWidth || this.paintedViewport.cssHeight !== this.requestedHeight) return;
     const box = canvas.getBoundingClientRect();
     const scale = Math.min(box.width / canvas.width, box.height / canvas.height);
     if (!scale) return;

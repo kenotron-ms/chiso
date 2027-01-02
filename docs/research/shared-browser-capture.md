@@ -113,3 +113,17 @@ On Chrome 152, a fully loaded background tab reproduced the stall at `f5f509b7`.
 On two fresh dev-local fixtures at port 8341, the first visible canvas sample matched the source background within JPEG rounding, RGB (30, 59, 89). From the Browser click it took 63.5 ms at viewer DPR 1 and 45.9 ms at DPR 2. Reattachment took 39.5 and 54.8 ms respectively from opening the viewer socket. Each document loaded once. Each tab retained its ID across three capture starts and stops, including a separate Playwright CLI viewer. Neither source reported a document visibility change.
 
 The DPR 2 viewer received a 780 × 493 frame from a 780 × 493 CSS source at DPR 1. After takeover it received 526 × 779 pixels for 526 × 779 CSS pixels. High-density source rendering remains open. A separate background tab retained a typed draft through desktop resize, phone takeover and reconnect. All twelve corner clicks reached their labeled targets at 501 × 779, 526 × 659 and 390 × 763. These runs used Linux Chromium, an inert inference adapter and emulated viewer dimensions.
+
+## Controller display density on Chromium
+
+The controller sends its DPR with its CSS viewport size. The server limits each backing surface to 4,194,304 pixels and the requested DPR to 0.5–4. The viewer receives CSS frame geometry separately from the JPEG and maps input through the fitted image rectangle. The source keeps its last CSS layout when the capture session detaches and DPR returns to 1.
+
+During the Linux probe Chromium emitted both 501-wide and 1002-wide screencast metadata for one 501 CSS-pixel pane at DPR 2. A hidden-tab screenshot can temporarily rescale the widget. The adapter sets the backing bounds and display transform together and serializes the surface read with resize. [Chromium screenshot handling](https://raw.githubusercontent.com/chromium/chromium/main/content/browser/devtools/protocol/page_handler.cc) · [Chromium device emulation](https://raw.githubusercontent.com/chromium/chromium/main/content/browser/devtools/protocol/emulation_handler.cc)
+
+On fresh dev-local, the static background tab painted its first visible sample, RGBA (211, 70, 60, 255), 46.6 ms after opening Browser. At 501 × 779 CSS, takeover from DPR 1 to DPR 2 changed the decoded frame from 501 × 779 to 1002 × 1558. Resizing to 390 × 763 CSS produced 780 × 1526. All twelve trusted corner clicks hit their labels within one CSS pixel. The passive desktop fitted the phone-controlled frame at 398.18 × 779 with zero horizontal overflow. A 2048-square request at DPR 20 decoded at 2048 square. A 1500 × 1100 request at DPR 3 decoded at 2390 × 1753.
+
+The source kept its MCP ID, draft, 390 × 763 CSS layout and scroll position through reattachment. Each viewer group released capture, with three starts and stops and one document request including the separate CLI pass. At DPR 2 a 46 CSS-pixel viewer wheel event scrolled the source element by 46 pixels. Chromium exposed a smaller delta of 11.51 to its DOM wheel listener, a limitation for pages that implement custom scrolling. Device densities and phone dimensions were emulated in Linux Chromium.
+
+A second fresh fixture with the source in the foreground painted its first matching pixel in 47.5 ms and passed the same takeover, resize, corner, scroll, budget and reconnect checks.
+
+Go build, Go vet and frontend check:fast passed on the candidate. Android automation assets stayed in place.
