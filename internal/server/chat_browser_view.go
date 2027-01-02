@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/chromedp/cdproto/cdp"
+	"github.com/chromedp/cdproto/cdp/jsonv2"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/cdproto/target"
 	"github.com/chromedp/chromedp"
@@ -54,6 +55,43 @@ func startScreencast(ctx context.Context, t *chromedp.Target) error {
 	return err
 }
 
+// Chromium suspends screencast frames for an occluded tab. Reading its surface
+// briefly wakes the compositor, which emits the normal frame and input geometry.
+// Each read can itself report visible then hidden, so rate-limit across events.
+func paintHiddenTab(ctx context.Context, t *chromedp.Target, visibility <-chan jsonv2.Value) error {
+	var wake <-chan time.Time
+	var nextRead time.Time
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case raw, ok := <-visibility:
+			if !ok {
+				return nil
+			}
+			var state page.EventScreencastVisibilityChanged
+			if err := jsonv2.Unmarshal(raw, &state); err != nil {
+				return err
+			}
+			wake = nil
+			if !state.Visible {
+				wake = time.After(time.Until(nextRead))
+			}
+		case <-wake:
+			read, cancel := context.WithTimeout(ctx, 2*time.Second)
+			err := t.Call(read, page.CommandCaptureScreenshot, page.CaptureScreenshotParams{
+				Format: page.CaptureScreenshotFormatJpeg, Quality: new(int64(10)), OptimizeForSpeed: new(true),
+			}, nil)
+			cancel()
+			if err != nil {
+				return err
+			}
+			nextRead = time.Now().Add(250 * time.Millisecond)
+			wake = time.After(time.Until(nextRead))
+		}
+	}
+}
+
 func startTabCast(root context.Context, id target.ID) (*tabCast, error) {
 	attached, detach := chromedp.NewContext(root, chromedp.WithTargetID(id), chromedp.WithDetachOnCancel())
 	// The first Do context owns the target event loop. Keep it alive long
@@ -74,10 +112,12 @@ func startTabCast(root context.Context, id target.ID) (*tabCast, error) {
 		}
 	})
 	frames := cdp.Events(ctx, t, page.ScreencastFrame)
+	visibility, unsubscribe := t.Subscribe(page.ScreencastVisibilityChanged.Method)
 	if err == nil {
 		err = startScreencast(ctx, t)
 	}
 	if err != nil {
+		unsubscribe()
 		stop()
 		release()
 		detach()
@@ -85,6 +125,15 @@ func startTabCast(root context.Context, id target.ID) (*tabCast, error) {
 	}
 	cast := &tabCast{target: t, control: tabControl{changed: make(chan struct{})}, stop: stop, done: make(chan struct{}), changed: make(chan struct{})}
 	log.Printf("chat browser capture started: %s", id)
+	paintDone := make(chan struct{})
+	go func() {
+		defer close(paintDone)
+		defer unsubscribe()
+		if err := paintHiddenTab(ctx, t, visibility); err != nil && ctx.Err() == nil {
+			log.Printf("chat browser surface read: %v", err)
+			stop()
+		}
+	}()
 	go func() {
 		defer close(cast.done)
 		for frame, err := range frames {
@@ -97,6 +146,7 @@ func startTabCast(root context.Context, id target.ID) (*tabCast, error) {
 			}
 		}
 		stop()
+		<-paintDone
 		shutdown, cancel := context.WithTimeout(targetCtx, 2*time.Second)
 		_, err := cdp.Call(shutdown, t, page.StopScreencast, cdp.Empty{})
 		cancel()
