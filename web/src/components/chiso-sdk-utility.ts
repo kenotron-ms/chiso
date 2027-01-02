@@ -100,7 +100,7 @@ function legacyPageContent(blocks: PageBlock[], remoteHost = ''): PartialBlock[]
   return converted.length ? converted : [{type:'paragraph'}];
 }
 type UtilityTabId = 'new' | 'side' | 'voice' | 'files' | 'coordination' | 'changes' | 'pages' | 'meetings' | 'browser' | 'shared-browser' | 'goal' | 'meta' | 'memory';
-type UtilityTab = { id: string; kind: UtilityTabId; viewId?: string; pageId?: string; filePath?: string; fileLine?: number; fileContext?: FileReferenceContext; url?: string; title?: string; sideChatId?: string; draft?: string };
+type UtilityTab = { id: string; kind: UtilityTabId; viewId?: string; peerViews?: Record<string,string>; pageId?: string; filePath?: string; fileLine?: number; fileContext?: FileReferenceContext; url?: string; title?: string; sideChatId?: string; draft?: string };
 type NativeControl = {controller:number; local:boolean; generation:number};
 type BrowserState = { tabs?: { id:string; url:string; title:string; canGoBack:boolean; canGoForward:boolean; control?:NativeControl }[]; error?:string };
 type BrowserBridge = { platform?: 'android'|'mac'; chatPopout?: boolean; send: (message: Record<string, unknown>) => void };
@@ -350,12 +350,12 @@ export class ChisoSDKUtility extends LitElement {
       return;
     }
     try {
-      const saved = JSON.parse(localStorage.getItem(TABS_KEY + this.sessionId) || 'null') as { tabs?: { id: string; kind: string; viewId?: string; pageId?: string; filePath?: string; fileLine?: number; fileContext?: FileReferenceContext; url?:string; title?:string; sideChatId?:string; draft?:string }[]; activeTabId?: string } | null;
+      const saved = JSON.parse(localStorage.getItem(TABS_KEY + this.sessionId) || 'null') as { tabs?: { id: string; kind: string; viewId?: string; peerViews?: Record<string,string>; pageId?: string; filePath?: string; fileLine?: number; fileContext?: FileReferenceContext; url?:string; title?:string; sideChatId?:string; draft?:string }[]; activeTabId?: string } | null;
       const valid = new Set<string>(['new','side','voice','files','status','coordination','changes','terminal','pages','meetings','web','browser','shared-browser','goal','meta']);
       if (saved?.tabs && saved.tabs.length <= 50 && saved.tabs.every(tab => typeof tab.id === 'string' && valid.has(tab.kind))) {
         const active = saved.tabs.find(tab => tab.id === saved.activeTabId);
         const restored = saved.tabs.filter(tab => !['new','web','terminal','status'].includes(tab.kind));
-        this.tabs = restored.map(tab => ({ id:tab.id, kind:tab.kind as UtilityTabId, viewId:tab.viewId, pageId:tab.pageId, filePath:tab.filePath, fileLine:tab.fileLine, fileContext:tab.fileContext, url:tab.url, title:tab.title, sideChatId:tab.sideChatId, draft:tab.draft }));
+        this.tabs = restored.map(tab => ({ id:tab.id, kind:tab.kind as UtilityTabId, viewId:tab.viewId, peerViews:tab.peerViews, pageId:tab.pageId, filePath:tab.filePath, fileLine:tab.fileLine, fileContext:tab.fileContext, url:tab.url, title:tab.title, sideChatId:tab.sideChatId, draft:tab.draft }));
         this.browserRestoring = new Set(this.tabs.filter(tab => tab.kind === 'browser').map(tab => tab.id));
         this.activeTabId = active && !['new','web','terminal','status'].includes(active.kind) ? (this.tabs[restored.indexOf(active)]?.id || '') : saved.activeTabId === '' || active ? '' : (this.tabs[0]?.id || '');
         if (saved.tabs.length !== this.tabs.length) this.saveTabs();
@@ -688,7 +688,7 @@ export class ChisoSDKUtility extends LitElement {
       <chiso-ui-action-tile label="Work" description="See this project's queue and progress" @click=${() => this.chooseTool('coordination')}><span slot="icon">${icon(CircleDot,{size:18})}</span></chiso-ui-action-tile>
       <chiso-ui-action-tile label="Changes" description="Review edits in this project" @click=${() => this.chooseTool('changes')}><span slot="icon">${icon(GitCompare,{size:18})}</span></chiso-ui-action-tile>
       <chiso-ui-action-tile label="Meetings" description="Record or invite someone to a call" @click=${() => this.chooseTool('meetings')}><span slot="icon">${icon(AudioLines,{size:18})}</span></chiso-ui-action-tile>
-      ${!this.remoteHost && this.sessionId ? html`<chiso-ui-action-tile label=${window.__chisoDesktopBrowser ? 'Shared tabs' : 'Browser'} description="View shared tabs" @click=${() => this.showPanel('shared-browser')}><span slot="icon">${icon(Globe2,{size:18})}</span></chiso-ui-action-tile>` : nothing}
+      ${this.supportsSharedBrowser ? html`<chiso-ui-action-tile label=${window.__chisoDesktopBrowser ? 'Shared tabs' : 'Browser'} description="View shared tabs" @click=${() => this.showPanel('shared-browser')}><span slot="icon">${icon(Globe2,{size:18})}</span></chiso-ui-action-tile>` : nothing}
       ${window.__chisoDesktopBrowser ? html`<chiso-ui-action-tile label="Browser" description="Open a web page" @click=${() => this.chooseTool('browser')}><span slot="icon">${icon(Globe2,{size:18})}</span></chiso-ui-action-tile>` : nothing}
     </div></div></section>`;
   }
@@ -870,10 +870,21 @@ export class ChisoSDKUtility extends LitElement {
     catch { this.browserError = 'Could not copy the URL'; }
     this.paintAll();
   }
+  private get supportsSharedBrowser() {
+    return !!this.sessionId && (!this.remoteHost || this.remoteHost.startsWith('ssh:'));
+  }
+
   private sharedBrowserView(tab: UtilityTab) {
-    if (!this.viewing || this.remoteHost) return nothing;
-    return keyed(this.sessionId, html`<chiso-browser-view .sessionId=${this.sessionId} .selected=${tab.viewId || ''}
-      @view-selected=${(event:CustomEvent<string>) => { tab.viewId = event.detail; this.saveTabs(); }}></chiso-browser-view>`);
+    if (!this.viewing || !this.supportsSharedBrowser) return nothing;
+    const host = this.remoteHost;
+    const selected = host ? tab.peerViews?.[host] : tab.viewId;
+    return keyed(JSON.stringify([host, this.sessionId]), html`<chiso-browser-view
+      .sessionId=${this.sessionId} .remoteHost=${host} .selected=${selected || ''}
+      @view-selected=${(event:CustomEvent<string>) => {
+        if (host) (tab.peerViews ??= {})[host] = event.detail;
+        else tab.viewId = event.detail;
+        this.saveTabs();
+      }}></chiso-browser-view>`);
   }
   private browserView(tab: UtilityTab): TemplateResult {
     const state = this.browserStates.get(tab.id);

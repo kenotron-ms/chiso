@@ -3,6 +3,7 @@ import { keyed } from 'lit/directives/keyed.js';
 import { customElement, property, state } from 'lit/decorators.js';
 import { Plus, RefreshCw, X } from 'lucide';
 import { apiPathForHost } from '../lib/base-path.js';
+import { remotesStore } from '../lib/remotes-store.js';
 import { icon } from '../lib/icons.js';
 import '../ui/button.js';
 import { type ChisoUISelect } from '../ui/select.js';
@@ -17,6 +18,7 @@ interface ViewerControl { local?:boolean; viewer:number; controller:number; gene
 @customElement('chiso-browser-view')
 export class ChisoBrowserView extends LitElement {
   @property() sessionId = '';
+  @property() remoteHost = '';
   @property() selected = '';
   @state() private tabs: ViewTab[] = [];
   @state() private creationHost = '';
@@ -50,7 +52,8 @@ export class ChisoBrowserView extends LitElement {
     input { flex:1; min-width:0; font-size:16px; }
     button[type=submit] { cursor:pointer; font:600 var(--ui-text-sm) var(--ui-font-sans); }
     [role=alert] { padding:var(--ui-space-2); color:var(--ui-danger); }
-    .identity { display:flex; flex-direction:column; flex:none; color:var(--ui-text-muted); font:var(--ui-text-xs)/1.2 var(--ui-font-sans); }
+    .identity { display:flex; flex-direction:column; flex:none; max-width:33%; color:var(--ui-text-muted); font:var(--ui-text-xs)/1.2 var(--ui-font-sans); }
+    .host { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .owner { color:var(--ui-text); }
     .viewport { position:relative; display:grid; flex:1; min-height:0; min-width:0; place-items:center; grid-template: minmax(0,1fr) / minmax(0,1fr); overflow:hidden; }
     canvas { grid-area:1 / 1; width:100%; height:100%; min-height:0; min-width:0; object-fit:contain; }
@@ -85,7 +88,7 @@ export class ChisoBrowserView extends LitElement {
   }
 
   private get endpoint() {
-    return apiPathForHost('', `/api/sdk-chats/${encodeURIComponent(this.sessionId)}/browser`);
+    return apiPathForHost(this.remoteHost, `/api/sdk-chats/${encodeURIComponent(this.sessionId)}/browser`);
   }
 
   private async refresh() {
@@ -97,7 +100,8 @@ export class ChisoBrowserView extends LitElement {
       if (!response.ok) throw Error();
       const listing = await response.json() as {tabs:ViewTab[]; hostId:string; canCreate:boolean};
       if (request.signal.aborted) return;
-      this.creationHost = listing.canCreate ? listing.hostId : '';
+      // The SSH bridge admits discovery and viewing only.
+      this.creationHost = !this.remoteHost && listing.canCreate ? listing.hostId : '';
       if (!this.creationHost) this.enteringAddress = false;
       this.tabs = listing.tabs;
       const tab = this.tabs.find(item => item.id === this.selected) || this.tabs[0];
@@ -433,6 +437,9 @@ export class ChisoBrowserView extends LitElement {
   override render() {
     const selected = this.tabs.find(tab => tab.id === this.selected);
     const mac = selected?.hostId === 'local-mac';
+    const hostLabel = this.remoteHost
+      ? remotesStore.get(this.remoteHost)?.name || this.remoteHost.replace(/^ssh:/, '')
+      : mac ? 'Mac browser' : 'Local Chromium';
     return html`<header>
       ${this.enteringAddress ? html`<form @submit=${this.createTab}
         @keydown=${(event:KeyboardEvent) => {
@@ -451,7 +458,7 @@ export class ChisoBrowserView extends LitElement {
           if (tab) this.connect(tab);
         }}></chiso-ui-select>
       ${selected ? html`
-        <span class="identity"><span>${mac ? 'Mac browser' : 'Local Chromium'}</span>
+        <span class="identity"><span class="host" title=${hostLabel}>${hostLabel}</span>
           <span class="owner" aria-live="polite">${mac && !selected.canClick ? 'View only' : this.control?.local ? 'Mac user' : this.control ? (this.control.controller ? `Viewer ${this.control.controller}` : 'No controller') : '—'}</span>
         </span>
         ${mac && !selected.canClick ? nothing : html`<chiso-ui-button size="small" ?disabled=${!this.control} @click=${this.toggleControl}>${this.hasControl ? 'Release' : 'Take control'}</chiso-ui-button>`}` : nothing}
