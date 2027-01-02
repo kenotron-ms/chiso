@@ -4,13 +4,20 @@ package main
 
 /*
 #cgo CFLAGS: -x objective-c
-#cgo LDFLAGS: -framework Cocoa -framework WebKit -framework QuartzCore
+#cgo LDFLAGS: -framework Cocoa -framework WebKit -framework QuartzCore -framework ApplicationServices
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
 #import <QuartzCore/QuartzCore.h>
+#import <objc/message.h>
+#import <ApplicationServices/ApplicationServices.h>
 #include <stdlib.h>
 #include <stdint.h>
 #include <math.h>
+
+static void browserStreamInitialize(void*,void*,const char*);
+static void browserStreamDestroy(void*);
+static void browserStreamArrange(void*);
+static NSView* browserPaintSurface(void*);
 
 extern void chisoBrowserResult(uint64_t requestID, const char* value, const char* error);
 
@@ -103,15 +110,26 @@ static void browserSnapshot(void* pointer, uint64_t requestID) {
 - (NSView*)hitTest:(NSPoint)point { return nil; }
 - (BOOL)isOpaque { return NO; }
 @end
+@class ChisoUtilityBrowser;
+@interface ChisoBrowserPreview : NSImageView { @public ChisoUtilityBrowser* owner; }
+@end
 @interface ChisoUtilityBrowser : WKWebView {
 @public
     NSArray* appRegions;
     NSString* appLayerKey;
     ChisoBrowserShadowView* appShadows;
+    NSWindow *streamParent, *streamParking;
+    NSImageView* streamPreview;
+    id streamInputMonitor;
+    char* streamID;
+    BOOL streamVisible, streamForeign, streamViewed, streamAgent;
+    NSRect streamLocalFrame;
+    CGFloat streamScale;
 }
 @end
 @implementation ChisoUtilityBrowser
 - (NSView*)hitTest:(NSPoint)point {
+    if(streamForeign)return [super hitTest:point];
     NSPoint local = [self convertPoint:point fromView:self.superview];
     if (self.isFlipped) local.y = self.bounds.size.height - local.y;
     for (NSDictionary* region in appRegions) {
@@ -135,17 +153,18 @@ static CALayer* browserAlphaMask(CGImageRef image, NSRect bounds) {
 }
 static void browserAppLayers(void* pointer, const char* json, double x, double y) {
     ChisoUtilityBrowser* browser = (ChisoUtilityBrowser*)pointer;
-    CGFloat scale = browser.window.backingScaleFactor ?: 1;
-    NSRect bounds = browser.bounds;
+    NSView* surface = browserPaintSurface(browser);
+    CGFloat scale = surface.window.backingScaleFactor ?: 1;
+    NSRect bounds = surface.bounds;
     NSString* raw = [NSString stringWithUTF8String:json];
     NSString* key = [NSString stringWithFormat:@"%@|%@|%g|%g|%g",raw,NSStringFromRect(bounds),x,y,scale];
-    browser->appShadows.frame = browser.frame;
+    browser->appShadows.frame = surface.frame;
     if ([browser->appLayerKey isEqualToString:key]) return;
     [browser->appLayerKey release]; browser->appLayerKey = [key copy];
     NSArray* regions = [NSJSONSerialization JSONObjectWithData:[raw dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
     if (![regions isKindOfClass:[NSArray class]]) regions = @[];
     NSMutableArray* localRegions = [NSMutableArray array];
-    browser.wantsLayer = YES;
+    surface.wantsLayer = YES;
     browser->appShadows.wantsLayer = YES;
     browser->appShadows.layer.sublayers = nil;
     // Cap raster memory even for unusually large/high-density windows.
@@ -194,12 +213,12 @@ static void browserAppLayers(void* pointer, const char* json, double x, double y
     [browser->appRegions release]; browser->appRegions = [localRegions copy];
     CGImageRef image = CGBitmapContextCreateImage(mask); CGContextRelease(mask);
     [CATransaction begin]; [CATransaction setDisableActions:YES];
-    browser.layer.mask = browserAlphaMask(image,bounds);
+    surface.layer.mask = browserAlphaMask(image,bounds);
     browser->appShadows.layer.mask = browserAlphaMask(image,bounds);
     [CATransaction commit]; CGImageRelease(image);
 }
 
-static void* browserCreate(void* windowPtr, const char* address) {
+static void* browserCreate(void* windowPtr, const char* address, const char* id) {
     NSWindow* window = (NSWindow*)windowPtr;
     if (window == nil || window.contentView == nil) return NULL;
     WKWebViewConfiguration* configuration = [[WKWebViewConfiguration alloc] init];
@@ -212,6 +231,7 @@ static void* browserCreate(void* windowPtr, const char* address) {
     browser->appShadows = [[ChisoBrowserShadowView alloc] initWithFrame:browser.frame];
     browser->appShadows.hidden = YES;
     [window.contentView addSubview:browser->appShadows positioned:NSWindowAbove relativeTo:browser];
+    browserStreamInitialize(browser,window,id);
     NSString* raw = [NSString stringWithUTF8String:address];
     NSURL* url = [NSURL URLWithString:raw];
     if (url != nil && raw.length > 0) [browser loadRequest:[NSURLRequest requestWithURL:url]];
@@ -221,6 +241,7 @@ static void* browserCreate(void* windowPtr, const char* address) {
 static void browserRemove(void* pointer) {
     WKWebView* browser = (WKWebView*)pointer;
     [browser stopLoading];
+    browserStreamDestroy(browser);
     [browser removeFromSuperview];
     [browser release];
 }
@@ -231,15 +252,19 @@ static void browserShow(void* pointer, bool show) {
         [browser evaluateJavaScript:@"window[Symbol.for('chiso.browserAutomation')]?.clearCue?.()"
                          inFrame:nil inContentWorld:browserAutomationWorld() completionHandler:nil];
     }
-    browser.hidden = !show;
-    ((ChisoUtilityBrowser*)browser)->appShadows.hidden = !show;
+    ((ChisoUtilityBrowser*)browser)->streamVisible=show;
+    browserStreamArrange(browser);
 }
 
 static void browserFrame(void* pointer, void* windowPtr, double x, double y, double width, double height) {
     NSWindow* window = (NSWindow*)windowPtr;
     NSView* content = window.contentView;
     double bottom = content.bounds.size.height - y - height;
-    ((WKWebView*)pointer).frame = NSMakeRect(x, bottom, width, height);
+    ChisoUtilityBrowser* browser=pointer;
+    if(browser->streamParent!=window){[window retain];[browser->streamParent release];browser->streamParent=window;[browser->streamPreview removeFromSuperview];[window.contentView addSubview:browser->streamPreview];[browser->appShadows removeFromSuperview];[window.contentView addSubview:browser->appShadows];}
+    browser->streamLocalFrame=NSMakeRect(x,bottom,width,height);
+    browser->streamPreview.frame=browser->streamLocalFrame;
+    browserStreamArrange(browser);
 }
 
 static void browserNavigate(void* pointer, const char* address) {
@@ -267,12 +292,14 @@ static const char* browserTitle(void* pointer) {
     [value release];
     return result;
 }
+#include "browser_stream_native.h"
 */
 import "C"
 
 import (
 	"encoding/json"
 	"errors"
+	"github.com/kenotron-ms/chiso/internal/browserhost"
 	"time"
 	"unsafe"
 
@@ -342,9 +369,10 @@ func (c *Companion) browserScreenshot(id string) (string, error) {
 }
 
 type browserTab struct {
-	id      string
-	view    unsafe.Pointer
-	started bool
+	id            string
+	view          unsafe.Pointer
+	started       bool
+	streamForeign bool
 }
 
 type browserRect struct{ X, Y, Width, Height float64 }
@@ -368,7 +396,9 @@ func (c *Companion) browserOpen(id, address string, selectTab bool) error {
 	application.InvokeSync(func() {
 		if native := window.NativeWindow(); native != nil {
 			value := C.CString(address)
-			pointer = C.browserCreate(native, value)
+			identity := C.CString(id)
+			pointer = C.browserCreate(native, value, identity)
+			C.free(unsafe.Pointer(identity))
 			C.free(unsafe.Pointer(value))
 		}
 	})
@@ -380,6 +410,7 @@ func (c *Companion) browserOpen(id, address string, selectTab bool) error {
 		c.browserTabs = make(map[string]*browserTab)
 	}
 	c.browserTabs[id] = &browserTab{id: id, view: pointer, started: address != ""}
+	browserStreamOwners.Store(id, c)
 	if selectTab {
 		c.activeBrowser = id
 	}
@@ -403,6 +434,14 @@ func (c *Companion) browserLayout() {
 		tabs = append(tabs, *tab)
 	}
 	c.mu.Unlock()
+	for _, tab := range tabs {
+		if c.browserStreams != nil {
+			if room, ok := c.browserStreams.Get(browserhost.ScopeForNative(tab.id), tab.id); ok {
+				room.NativePresence(visible && tab.started && tab.id == active)
+				room.NativeViewing(visible && tab.started && tab.id == active && tab.streamForeign)
+			}
+		}
+	}
 	application.InvokeSync(func() {
 		geometry := C.CString(string(exclusions))
 		defer C.free(unsafe.Pointer(geometry))
@@ -432,17 +471,16 @@ func (c *Companion) browserSelect(id string) error {
 }
 
 func (c *Companion) browserClose(id string) {
+	if c.browserStreams != nil {
+		c.browserStreams.Forget(browserhost.ScopeForNative(id), id)
+	}
+	browserStreamOwners.Delete(id)
 	c.mu.Lock()
 	tab := c.browserTabs[id]
 	delete(c.browserTabs, id)
 	delete(c.browserRefs, id)
 	if c.activeBrowser == id {
 		c.activeBrowser = ""
-		for next := range c.browserTabs {
-			if c.activeBrowser == "" || next < c.activeBrowser {
-				c.activeBrowser = next
-			}
-		}
 	}
 	c.mu.Unlock()
 	if tab != nil {
@@ -454,6 +492,17 @@ func (c *Companion) browserClose(id string) {
 // Reset native views when the Chiso page changes: the old page can no longer
 // send close messages once its origin stops matching activeChisoURL.
 func (c *Companion) browserCloseAll() {
+	if c.browserStreams != nil {
+		c.mu.Lock()
+		ids := []string{}
+		for id := range c.browserTabs {
+			ids = append(ids, id)
+		}
+		c.mu.Unlock()
+		for _, id := range ids {
+			c.browserStreams.Forget(browserhost.ScopeForNative(id), id)
+		}
+	}
 	c.mu.Lock()
 	tabs := make([]browserTab, 0, len(c.browserTabs))
 	for _, tab := range c.browserTabs {
@@ -468,6 +517,7 @@ func (c *Companion) browserCloseAll() {
 	if len(tabs) > 0 {
 		application.InvokeSync(func() {
 			for _, tab := range tabs {
+				browserStreamOwners.Delete(tab.id)
 				C.browserRemove(tab.view)
 			}
 		})
@@ -505,11 +555,13 @@ func (c *Companion) browserAction(id string, action string, address string) erro
 }
 
 type browserTabState struct {
-	ID           string `json:"id"`
-	URL          string `json:"url"`
-	Title        string `json:"title"`
-	CanGoBack    bool   `json:"canGoBack"`
-	CanGoForward bool   `json:"canGoForward"`
+	ID           string             `json:"id"`
+	URL          string             `json:"url"`
+	Title        string             `json:"title"`
+	CanGoBack    bool               `json:"canGoBack"`
+	CanGoForward bool               `json:"canGoForward"`
+	Stream       *browserhost.State `json:"stream,omitempty"`
+	NativeDirect bool               `json:"nativeDirect"`
 }
 
 func (c *Companion) browserState() (string, []browserTabState) {
@@ -529,5 +581,18 @@ func (c *Companion) browserState() (string, []browserTabState) {
 			C.free(unsafe.Pointer(titleValue))
 		}
 	})
+	if c.browserStreams != nil {
+		for i := range states {
+			if room, ok := c.browserStreams.Get(browserhost.ScopeForNative(states[i].ID), states[i].ID); ok {
+				state := room.State()
+				states[i].Stream = &state
+			}
+			for _, tab := range tabs {
+				if tab.id == states[i].ID {
+					states[i].NativeDirect = !tab.streamForeign
+				}
+			}
+		}
+	}
 	return active, states
 }

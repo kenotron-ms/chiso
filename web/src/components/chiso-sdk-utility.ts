@@ -6,10 +6,13 @@ import { popupPresence } from '../lib/popup-presence.js';
 import { goalControl } from '../lib/goal-controls.js';
 import { fileReferenceOpen, type FileReferenceContext, type FileReferenceNavigation } from '../lib/file-reference.js';
 import './chiso-memory.js';
+import './chiso-remote-browser.js';
+import type {ChisoRemoteBrowser} from './chiso-remote-browser.js';
+import type {BrowserTabState,BrowserClientState,BrowserCapabilities} from '../lib/browser/types.js';
 import { LitElement, html, nothing, type TemplateResult } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
 import { customElement, property, state } from 'lit/decorators.js';
-import { Activity, ArrowLeft, ArrowUp, AudioLines, BookOpen, Check, ChevronDown, ChevronRight, ChevronsDownUp, CircleDot, Code2, Copy, Download, Ellipsis, ExternalLink, File, FilePlus, FileImage, FileJson, FileText, Folder, FolderOpen, FolderPlus, GitCompare, Globe2, Maximize2, MessageCircleQuestionMark, Minimize2, NotebookPen, PanelRight, Pause, Play, Plus, RefreshCw, RotateCcw, Search, Sparkles, Target, Trash2, Upload, X, type IconNode } from 'lucide';
+import { Activity, ArrowLeft, ArrowUp, AudioLines, BookOpen, Bot, CircleUserRound, MousePointer2, Monitor, Check, ChevronDown, ChevronRight, ChevronsDownUp, CircleDot, Code2, Copy, Download, Ellipsis, ExternalLink, File, FilePlus, FileImage, FileJson, FileText, Folder, FolderOpen, FolderPlus, GitCompare, Globe2, Maximize2, MessageCircleQuestionMark, Minimize2, NotebookPen, PanelRight, Pause, Play, Plus, RefreshCw, RotateCcw, Search, Sparkles, Target, Trash2, Upload, X, type IconNode } from 'lucide';
 import { apiPath } from '../lib/base-path.js';
 import { browserStorageKey } from '../lib/browser-storage.js';
 import { rememberChatHost, remoteChatPath } from '../lib/remote-chat-routes.js';
@@ -99,9 +102,9 @@ function legacyPageContent(blocks: PageBlock[], remoteHost = ''): PartialBlock[]
   return converted.length ? converted : [{type:'paragraph'}];
 }
 type UtilityTabId = 'new' | 'side' | 'voice' | 'files' | 'coordination' | 'changes' | 'pages' | 'meetings' | 'browser' | 'goal' | 'meta' | 'memory';
-type UtilityTab = { id: string; kind: UtilityTabId; pageId?: string; filePath?: string; fileLine?: number; fileContext?: FileReferenceContext; url?: string; title?: string; sideChatId?: string; draft?: string };
-type BrowserState = { tabs?: { id:string; url:string; title:string; canGoBack:boolean; canGoForward:boolean }[]; error?:string };
-type BrowserBridge = { platform?: 'android'|'mac'; chatPopout?: boolean; send: (message: Record<string, unknown>) => void };
+type UtilityTab = { id: string; kind: UtilityTabId; pageId?: string; filePath?: string; fileLine?: number; fileContext?: FileReferenceContext; url?: string; title?: string; browserHost?:string; sideChatId?: string; draft?: string };
+type BrowserState = {closed?:string[];host?:string; tabs?: (BrowserTabState & {stream?:BrowserTabState;nativeDirect?:boolean})[]; error?:string };
+type BrowserBridge = { streaming?:boolean; platform?: 'android'|'mac'; chatPopout?: boolean; send: (message: Record<string, unknown>) => void };
 declare global { interface Window { __chisoChatPopout?: () => void; __chisoDesktopBrowser?: BrowserBridge; __chisoPendingBrowserOpens?: {id:string;url:string;sessionId?:string;background?:boolean}[]; __chisoBrowserUtilityReady?: boolean } }
 const TABS_KEY = 'chiso.sdk.utility.tabs.';
 const BROWSER_RECENT_KEY = 'chiso.desktop.browser.recent';
@@ -270,13 +273,22 @@ export class ChisoSDKUtility extends LitElement {
   private conflictDraft?: NoteConflictDraft;
   private browserOpened = new Set<string>();
   private browserRestoring = new Set<string>();
-  private browserStates = new Map<string, { canGoBack:boolean; canGoForward:boolean }>();
+  private browserStates = new Map<string, {canGoBack:boolean;canGoForward:boolean;stream?:BrowserTabState;clientID?:string;connected?:boolean;nativeDirect?:boolean}>();
   private browserError = '';
   private browserMenuOpen = false;
   private browserPollTimer?: number;
   private browserObserver?: ResizeObserver;
   private browserRecent: {url:string; title:string}[] = [];
   private browserReady = false;
+  private browserSources = new Map<string,BrowserCapabilities>();
+  private browserCatalog = new Map<string,BrowserTabState[]>();
+  private browserSelections = new Map<string,number>();
+  private browserDiscoveryBusy = false;
+  private browserNativeHost='';
+  private browserNativeCatalog: BrowserState['tabs']=[];
+  private browserCreating=new Set<string>();
+  private browserAutoControl=new Set<string>();
+  private browserDismissed=new Set<string>();
   private pagesRailOpen = true;
   private pendingPageDeletion?: { id:string; message:string };
   private error = '';
@@ -347,13 +359,13 @@ export class ChisoSDKUtility extends LitElement {
       return;
     }
     try {
-      const saved = JSON.parse(localStorage.getItem(TABS_KEY + this.sessionId) || 'null') as { tabs?: { id: string; kind: string; pageId?: string; filePath?: string; fileLine?: number; fileContext?: FileReferenceContext; url?:string; title?:string; sideChatId?:string; draft?:string }[]; activeTabId?: string } | null;
+      const saved = JSON.parse(localStorage.getItem(TABS_KEY + this.sessionId) || 'null') as { tabs?: { id: string; kind: string; pageId?: string; filePath?: string; fileLine?: number; fileContext?: FileReferenceContext; url?:string; title?:string; browserHost?:string; sideChatId?:string; draft?:string }[]; activeTabId?: string } | null;
       const valid = new Set<string>(['new','side','voice','files','status','coordination','changes','terminal','pages','meetings','web','browser','goal','meta']);
       if (saved?.tabs && saved.tabs.length <= 50 && saved.tabs.every(tab => typeof tab.id === 'string' && valid.has(tab.kind))) {
         const active = saved.tabs.find(tab => tab.id === saved.activeTabId);
         const restored = saved.tabs.filter(tab => !['new','web','terminal','status'].includes(tab.kind));
-        this.tabs = restored.map(tab => ({ id:tab.id, kind:tab.kind as UtilityTabId, pageId:tab.pageId, filePath:tab.filePath, fileLine:tab.fileLine, fileContext:tab.fileContext, url:tab.url, title:tab.title, sideChatId:tab.sideChatId, draft:tab.draft }));
-        this.browserRestoring = new Set(this.tabs.filter(tab => tab.kind === 'browser').map(tab => tab.id));
+        this.tabs = restored.map(tab => ({ id:tab.id, kind:tab.kind as UtilityTabId, pageId:tab.pageId, filePath:tab.filePath, fileLine:tab.fileLine, fileContext:tab.fileContext, url:tab.url, title:tab.title, browserHost:tab.browserHost, sideChatId:tab.sideChatId, draft:tab.draft }));
+        this.browserRestoring = new Set(this.tabs.filter(tab => tab.kind === 'browser'&&tab.browserHost===undefined).map(tab => tab.id));
         this.activeTabId = active && !['new','web','terminal','status'].includes(active.kind) ? (this.tabs[restored.indexOf(active)]?.id || '') : saved.activeTabId === '' || active ? '' : (this.tabs[0]?.id || '');
         if (saved.tabs.length !== this.tabs.length) this.saveTabs();
       }
@@ -566,7 +578,7 @@ export class ChisoSDKUtility extends LitElement {
   }
   private addTab(kind: Exclude<UtilityTabId, 'new'>, draft = ''): UtilityTab {
     if (this.activeTab === 'browser') this.hideBrowser();
-    const tab: UtilityTab = { id:crypto.randomUUID(), kind, ...(draft ? {draft} : {}) };
+    const tab: UtilityTab = { id:kind==='browser'?this.browserID():crypto.randomUUID(), kind, ...(draft ? {draft} : {}) };
     this.tabs = [...this.tabs,tab]; this.activeTabId = tab.id; this.saveTabs();
     void this.activateTab(tab); this.paintAll(); return tab;
   }
@@ -581,7 +593,7 @@ export class ChisoSDKUtility extends LitElement {
     if (this.tabs[index].kind === 'browser') {
       if (this.activeTabId === id) this.hideBrowser();
       this.browserOpened.delete(id);
-      this.browserSend({type:'close', id});
+      const item=this.tabs[index];this.browserDismissed.add((item.browserHost??'native')+'|'+id);
     }
     const wasActive = this.activeTabId === id;
     this.tabs = this.tabs.filter(tab => tab.id !== id);
@@ -625,7 +637,7 @@ export class ChisoSDKUtility extends LitElement {
   }
   showPanel(id: UtilityTabId): void {
     if (id === 'new') { this.openNewTabView(); return; }
-    if (id === 'browser' && !window.__chisoDesktopBrowser) return;
+    if(id==='browser'&&!this.tabs.some(t=>t.kind==='browser')){this.newBrowser();return;}
     const existing = this.tabs.find(tab => tab.kind === id);
     if (existing) this.selectTab(existing.id);
     else this.addTab(id);
@@ -663,6 +675,7 @@ export class ChisoSDKUtility extends LitElement {
     this.selectPage(id);
   }
   private chooseTool(kind: Exclude<UtilityTabId, 'new'>) {
+    if(kind==='browser'){this.newBrowser();return;}
     if (kind === 'voice' || kind === 'meta') this.showPanel(kind);
     else this.addTab(kind);
     if (kind === 'side') void this.updateComplete.then(() => this.querySelector<ChisoSideChat>('chiso-side-chat')?.focusQuestion());
@@ -685,7 +698,7 @@ export class ChisoSDKUtility extends LitElement {
       <chiso-ui-action-tile label="Work" description="See this project's queue and progress" @click=${() => this.chooseTool('coordination')}><span slot="icon">${icon(CircleDot,{size:18})}</span></chiso-ui-action-tile>
       <chiso-ui-action-tile label="Changes" description="Review edits in this project" @click=${() => this.chooseTool('changes')}><span slot="icon">${icon(GitCompare,{size:18})}</span></chiso-ui-action-tile>
       <chiso-ui-action-tile label="Meetings" description="Record or invite someone to a call" @click=${() => this.chooseTool('meetings')}><span slot="icon">${icon(AudioLines,{size:18})}</span></chiso-ui-action-tile>
-      ${window.__chisoDesktopBrowser ? html`<chiso-ui-action-tile label="Browser" description="Open a web page" @click=${() => this.chooseTool('browser')}><span slot="icon">${icon(Globe2,{size:18})}</span></chiso-ui-action-tile>` : nothing}
+      ${html`<chiso-ui-action-tile label="Browser" description="Open a web page" @click=${() => this.chooseTool('browser')}><span slot="icon">${icon(Globe2,{size:18})}</span></chiso-ui-action-tile>`}
     </div></div></section>`;
   }
   private editGoal() {
@@ -748,9 +761,72 @@ export class ChisoSDKUtility extends LitElement {
       </article></div>
     </div>`;
   }
+  private browserScope(){return /^[a-f\d]{32}$/i.test(this.sessionId)?'chat-'+this.sessionId:/^[a-f\d]{32}$/i.test(this.projectId)?'project-'+this.projectId:'desktop';}
+  private browserID(){const scope=this.browserScope();return (scope.startsWith('chat-')?scope.slice(5):scope==='desktop'?'browser':scope)+':'+crypto.randomUUID();}
+  private browserEndpoint(tab:UtilityTab){return apiPath(remoteChatPath(tab.browserHost||'',`/api/sdk-browser/${this.browserScope()}`));}
+  private browserChoices(){return [...this.browserSources].filter(([,v])=>v.available);}
+  private newBrowser(host?:string,choose=true){
+    if(this.activeTab==='browser')this.hideBrowser();
+    const choices=this.browserChoices(),native=!!window.__chisoDesktopBrowser;
+    const source=choose?(native&&choices.length===0?undefined:!native&&choices.length===1?choices[0][0]:'@choose'):host;
+    const tab:UtilityTab={id:this.browserID(),kind:'browser',browserHost:source};this.tabs=[...this.tabs,tab];this.activeTabId=tab.id;this.saveTabs();void this.activateTab(tab);this.paintAll();
+  }
+  private async refreshBrowserCatalog(){
+    if(this.browserDiscoveryBusy||!this.isConnected||document.hidden)return;this.browserDiscoveryBusy=true;
+    const session=this.sessionId;let changed=false,select='';
+    try{for(const host of new Set(['',this.remoteHost])){
+      const base=apiPath(remoteChatPath(host,'/api/sdk-browser'));
+      const response=await globalThis.fetch(base);if(!response.ok)continue;const caps=await response.json() as BrowserCapabilities;if(!this.isConnected||this.sessionId!==session)return;
+      const previous=this.browserSources.get(host);this.browserSources.set(host,caps);if(JSON.stringify(previous)!==JSON.stringify(caps))changed=true;
+      if(!caps.available)continue;
+      const list=await globalThis.fetch(base+'/'+this.browserScope());if(!list.ok)continue;
+      const data=await list.json() as {tabs:BrowserTabState[];selection?:{id:string;revision:number}};
+      if(!this.isConnected||this.sessionId!==session)return;
+      this.browserCatalog.set(host,data.tabs);
+      for(const row of data.tabs){
+        const localTwin=!!window.__chisoDesktopBrowser&&caps.backend==='native'&&(!this.browserNativeHost||caps.host===this.browserNativeHost);
+        if(this.browserDismissed.has(host+'|'+row.id)||localTwin&&this.browserDismissed.has('native|'+row.id))continue;
+        const tab=this.tabs.find(t=>t.kind==='browser'&&t.id===row.id&&(t.browserHost===host||localTwin&&t.browserHost===undefined));
+        if(!tab){this.tabs.push({id:row.id,kind:'browser',url:row.url==='about:blank'?'':row.url,title:row.title,browserHost:host});changed=true;}
+        else if(tab.browserHost!==undefined){if(row.url&&row.url!=='about:blank'&&tab.url!==row.url){tab.url=row.url;changed=true;}if(row.title&&tab.title!==row.title){tab.title=row.title;changed=true;}}
+      }
+      const intent=data.selection;if(intent?.id&&intent.revision>(this.browserSelections.get(host)||0)){this.browserSelections.set(host,intent.revision);if(this.tabs.some(t=>t.id===intent.id))select=intent.id;}
+    }}catch{/* A disconnected host is retried without changing the active page. */}finally{this.browserDiscoveryBusy=false;}
+    if(changed){this.saveTabs();this.paintAll();}if(select)this.selectTab(select);
+  }
+  private browserClientState(id:string,endpoint:string,detail:BrowserClientState){
+    const tab=this.tabs.find(t=>t.id===id);if(!tab||this.browserEndpoint(tab)!==endpoint)return;
+    const previous=this.browserStates.get(id);this.browserStates.set(id,{canGoBack:detail.tab.canGoBack,canGoForward:detail.tab.canGoForward,stream:detail.tab,clientID:detail.clientID,connected:detail.connected});
+    let changed=JSON.stringify(previous?.stream?.owner)!==JSON.stringify(detail.tab.owner)||previous?.connected!==detail.connected;
+    if(detail.tab.url&&detail.tab.url!=='about:blank'&&tab.url!==detail.tab.url){tab.url=detail.tab.url;changed=true;}
+    if(detail.tab.title&&tab.title!==detail.tab.title){tab.title=detail.tab.title;changed=true;}
+    if(changed){this.saveTabs();this.paintAll();}
+    if(detail.connected&&this.browserAutoControl.delete(id))void this.updateComplete.then(()=>this.querySelector<ChisoRemoteBrowser>('chiso-remote-browser')?.takeControl());
+  }
+  private browserMine(tab:UtilityTab){
+    if(tab.browserHost==='@choose')return false;
+    const state=this.browserStates.get(tab.id);
+    if(tab.browserHost!==undefined)return !tab.url||!!state?.connected&&state.stream?.owner?.id===state.clientID;
+    return !window.__chisoDesktopBrowser?.streaming||!state?.stream||!!state.stream.owner?.native||!state.stream.owner&&state.nativeDirect!==false;
+  }
+  private browserHostLabel(tab:UtilityTab){return tab.browserHost===undefined?'Local':tab.browserHost==='@choose'?'Browser':this.browserStates.get(tab.id)?.stream?.host||this.browserSources.get(tab.browserHost)?.host||tab.browserHost||'Remote';}
+  private browserControlLabel(tab:UtilityTab){const mine=this.browserMine(tab),host=this.browserHostLabel(tab),owner=this.browserStates.get(tab.id)?.stream?.owner;return mine?'Release control of '+host:owner?'Take control from '+owner.name:'Take control of '+host;}
+  private toggleBrowserControl(tab:UtilityTab){this.browserError='';if(tab.browserHost===undefined){this.browserSend({type:'stream-control',id:tab.id,control:!this.browserMine(tab)});}else{void this.querySelector<ChisoRemoteBrowser>('chiso-remote-browser')?.takeControl();}this.paintAll();}
+  private browserCommand(tab:UtilityTab,action:string){this.browserError='';if(tab.browserHost!==undefined){void this.querySelector<ChisoRemoteBrowser>('chiso-remote-browser')?.action(action);}else this.browserSend({type:action,id:tab.id});}
+  private resumeBrowser(host:string|undefined,row:{id:string;url:string;title:string}){
+    this.browserDismissed.delete((host??'native')+'|'+row.id);const existing=this.tabs.find(t=>t.id===row.id&&t.kind==='browser');if(existing){this.selectTab(existing.id);return;}
+    if(this.activeTab==='browser')this.hideBrowser();this.tabs.push({id:row.id,kind:'browser',url:row.url==='about:blank'?'':row.url,title:row.title,browserHost:host});this.activeTabId=row.id;this.saveTabs();void this.activateTab(this.currentTab);this.paintAll();
+  }
+  private async closeBrowserSource(tab:UtilityTab){
+    this.browserMenuOpen=false;
+    if(tab.browserHost===undefined){this.browserSend({type:'close',id:tab.id});this.closeTab(tab.id);return;}
+    const path=this.browserEndpoint(tab)+'/'+encodeURIComponent(tab.id);
+    try{const response=await fetch(path,{method:'DELETE'});if(!response.ok&&response.status!==404)throw Error();this.closeTab(tab.id);}
+    catch{this.browserError='Close unconfirmed';this.paintAll();}
+  }
   private browserSend(message: Record<string, unknown>) { window.__chisoDesktopBrowser?.send(message); }
   private enableBrowser = () => {
-    if (this.terminalMode || !window.__chisoDesktopBrowser || this.browserReady || !this.isConnected) return;
+    if (this.terminalMode || this.browserReady || !this.isConnected) return;
     this.browserReady = true;
     try { this.browserRecent = JSON.parse(localStorage.getItem(BROWSER_RECENT_KEY) || '[]').filter((entry: {url?:string;title?:string}) => typeof entry.url === 'string' && typeof entry.title === 'string').slice(0, 8); } catch { /* storage unavailable */ }
     window.addEventListener('chiso-browser-state', this.receiveBrowserState);
@@ -758,18 +834,20 @@ export class ChisoSDKUtility extends LitElement {
     window.__chisoBrowserUtilityReady = true;
     for (const detail of window.__chisoPendingBrowserOpens || []) this.receiveBrowserOpen(new CustomEvent('chiso-browser-open', {detail}));
     this.browserPollTimer = window.setInterval(() => {
-      if (this.activeTab === 'browser') this.layoutBrowser();
-      else if (this.tabs.some(tab => tab.kind === 'browser')) this.browserSend({type:'status'});
+      if (this.activeTab === 'browser'&&this.currentTab.browserHost===undefined) this.layoutBrowser();
+      else if (this.tabs.some(tab => tab.kind === 'browser'&&tab.browserHost===undefined)) this.browserSend({type:'status'});
+      void this.refreshBrowserCatalog();
     }, 800);
     if (this.browserRestoring.size) this.browserSend({type:'status'});
     else if (this.activeTab === 'browser') this.activateBrowser(this.currentTab);
     else this.browserSend({type:'status'});
-    this.paintAll();
+    void this.refreshBrowserCatalog();this.paintAll();
   };
-  private readonly resetBrowser=()=>{this.browserRestoring=new Set(this.tabs.filter(tab=>tab.kind==='browser').map(tab=>tab.id));this.browserOpened.clear();this.browserSend({type:'status'});};
+  private readonly resetBrowser=()=>{this.browserRestoring=new Set(this.tabs.filter(tab=>tab.kind==='browser'&&tab.browserHost===undefined).map(tab=>tab.id));this.browserOpened.clear();this.browserSend({type:'status'});};
   private hideBrowser() { this.browserSend({type:'layout', visible:false, rect:{X:0,Y:0,Width:0,Height:0}}); }
   private readonly nativeLayersChanged=()=>this.layoutBrowser();
   private activateBrowser(tab: UtilityTab) {
+    if(tab.browserHost!==undefined){this.hideBrowser();this.browserRestoring.delete(tab.id);return;}
     this.browserError = '';
     if (this.browserRestoring.has(tab.id)) { this.browserSend({type:'status'}); return; }
     if (!this.browserOpened.has(tab.id)) {
@@ -784,10 +862,14 @@ export class ChisoSDKUtility extends LitElement {
     if (!viewport) return;
     const rect = viewport.getBoundingClientRect();
     const layers=nativeBrowserLayers(viewport);
-    this.browserSend({type:'layout', visible:!!this.currentTab.url&&!layers.blocked, rect:{X:rect.x,Y:rect.y,Width:rect.width,Height:rect.height},exclusions:layers.regions});
+    if(this.currentTab.browserHost!==undefined)return;
+    this.browserSend({type:'layout', scale:devicePixelRatio, visible:!!this.currentTab.url&&!layers.blocked, rect:{X:rect.x,Y:rect.y,Width:rect.width,Height:rect.height},exclusions:layers.regions});
   }
   private receiveBrowserState = (event: Event) => {
     const state = (event as CustomEvent<BrowserState>).detail;
+    if(state.host)this.browserNativeHost=state.host;
+    for(const id of state.closed||[])if(this.tabs.some(t=>t.id===id&&t.kind==='browser'&&t.browserHost===undefined))this.closeTab(id);
+    this.browserNativeCatalog=(state.tabs||[]).filter(t=>t.id.startsWith(this.sessionId+':')||this.tabs.some(x=>x.id===t.id)||this.browserDismissed.has('native|'+t.id));
     let changed = false;
     const restoreActive = this.browserRestoring.has(this.activeTabId);
     const live = new Set((state.tabs || []).map(tab => tab.id));
@@ -796,20 +878,20 @@ export class ChisoSDKUtility extends LitElement {
       // A remounted pane can reuse a live native view. After native restart,
       // use a fresh ID so stale references cannot address a recreated view.
       const previous = tab.id;
-      tab.id = (previous.startsWith(this.sessionId + ":") ? this.sessionId + ":" : "") + crypto.randomUUID();
+      tab.id = this.browserID();
       if (this.activeTabId === previous) this.activeTabId = tab.id;
       changed = true;
     }
     this.browserRestoring.clear();
     for (const native of state.tabs || []) {
       const tab = this.tabs.find(item => item.id === native.id && item.kind === 'browser');
-      if (!tab) continue;
+      if (!tab||tab.browserHost!==undefined) continue;
       this.browserOpened.add(tab.id);
       if (native.url && tab.url !== native.url) { tab.url = native.url; changed = true; }
       if (native.title && tab.title !== native.title) { tab.title = native.title; changed = true; }
       const previous = this.browserStates.get(native.id);
-      if (!previous || previous.canGoBack !== native.canGoBack || previous.canGoForward !== native.canGoForward) {
-        this.browserStates.set(native.id, {canGoBack:native.canGoBack,canGoForward:native.canGoForward}); changed = true;
+      if (!previous || previous.canGoBack !== native.canGoBack || previous.canGoForward !== native.canGoForward||JSON.stringify(previous.stream?.owner)!==JSON.stringify(native.stream?.owner)||previous.nativeDirect!==native.nativeDirect||previous.stream?.generation!==native.stream?.generation) {
+        this.browserStates.set(native.id, {canGoBack:native.canGoBack,canGoForward:native.canGoForward,stream:native.stream,nativeDirect:native.nativeDirect}); changed = true;
       }
       if (native.url) this.rememberBrowserPage(native.url, native.title || tab.title || native.url, false);
     }
@@ -823,6 +905,7 @@ export class ChisoSDKUtility extends LitElement {
     const existing=this.tabs.find(tab=>tab.id===event.detail.id);
     if(existing){if(!event.detail.background)this.selectTab(existing.id);if(window.__chisoDesktopBrowser?.platform==='android')this.browserSend({type:'ack-open',id:existing.id});return;}
     if (!event.detail.background && this.activeTab === 'browser') this.hideBrowser();
+    this.browserDismissed.delete('native|'+event.detail.id);
     const tab: UtilityTab = {id:event.detail.id, kind:'browser', url:event.detail.url};
     this.tabs = [...this.tabs, tab];
     if (!event.detail.background) this.activeTabId = tab.id;
@@ -853,12 +936,32 @@ export class ChisoSDKUtility extends LitElement {
   private navigateBrowser(tab: UtilityTab, raw: string) {
     const url = this.browserAddress(raw);
     if (!url) return;
+    if(tab.browserHost!==undefined){void this.navigateServerBrowser(tab,url);return;}
     tab.url = url; tab.title = '';
     this.browserError = ''; this.browserMenuOpen = false;
     this.saveTabs(); this.paintAll();
     this.browserSend({type:'navigate',id:tab.id,url});
     this.rememberBrowserPage(url, url);
     void this.updateComplete.then(() => this.layoutBrowser());
+  }
+  private async navigateServerBrowser(tab:UtilityTab,url:string){
+    if(tab.browserHost==='@choose')return;
+    this.browserError='';this.browserMenuOpen=false;
+    const viewer=this.querySelector<ChisoRemoteBrowser>('chiso-remote-browser');
+    if(tab.url&&viewer){const result=await viewer.navigate(url);if(!result.confirmed){this.browserError='Navigation unconfirmed';this.paintAll();}return;}
+    tab.url=url;this.browserCreating.add(tab.id);this.browserAutoControl.add(tab.id);this.saveTabs();this.paintAll();
+    try{const response=await fetch(this.browserEndpoint(tab),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:tab.id,url})});if(!response.ok)throw Error((await response.text()).trim().slice(0,180)||'Browser unavailable');const state=await response.json() as BrowserTabState;this.browserStates.set(tab.id,{canGoBack:state.canGoBack,canGoForward:state.canGoForward,stream:state});}
+    catch(e){this.browserError=e instanceof Error?e.message:'Browser unavailable';this.browserAutoControl.delete(tab.id);}
+    finally{this.browserCreating.delete(tab.id);if(this.tabs.some(t=>t===tab)){this.saveTabs();this.paintAll();}}
+  }
+  private browserHome(tab:UtilityTab):TemplateResult{
+    if(tab.browserHost==='@choose')return html`<div class="native-browser-home"><h2>Open browser</h2><div class="native-browser-tool-grid">${window.__chisoDesktopBrowser?html`<chiso-ui-button size="small" variant="secondary" @click=${()=>{tab.browserHost=undefined;this.saveTabs();this.activateBrowser(tab);this.paintAll();}}>${icon(Monitor,{size:16})}Local</chiso-ui-button>`:nothing}${this.browserChoices().map(([host,caps])=>html`<chiso-ui-button size="small" variant="secondary" @click=${()=>{tab.browserHost=host;this.saveTabs();this.paintAll();}}>${icon(Monitor,{size:16})}${caps.host}</chiso-ui-button>`)}</div>${!window.__chisoDesktopBrowser&&!this.browserChoices().length?html`<p>Install Chrome or Chromium</p><chiso-ui-button size="small" @click=${()=>void this.refreshBrowserCatalog()}>Refresh</chiso-ui-button>`:nothing}</div>`;
+    const open=tab.browserHost===undefined?this.browserNativeCatalog||[]:this.browserCatalog.get(tab.browserHost)||[];
+    return html`<div class="native-browser-home"><h2>Tools</h2><div class="native-browser-tool-grid">
+      <chiso-ui-button size="small" variant="secondary" full-width @click=${()=>this.chooseTool('changes')}>${icon(GitCompare,{size:16})}<span>Changes</span></chiso-ui-button>
+      <chiso-ui-button size="small" variant="secondary" full-width @click=${()=>this.chooseTool('files')}>${icon(Folder,{size:16})}<span>Files</span></chiso-ui-button>
+      <chiso-ui-button size="small" variant="secondary" full-width @click=${()=>this.chooseTool('pages')}>${icon(NotebookPen,{size:16})}<span>New page</span></chiso-ui-button>
+    </div>${open.filter(t=>t.id!==tab.id).length?html`<h2>Open tabs</h2><div class="native-browser-open-tabs">${open.filter(t=>t.id!==tab.id).map(row=>html`<chiso-ui-button align="start" variant="quiet" full-width @click=${()=>this.resumeBrowser(tab.browserHost,row)}>${icon(Globe2,{size:16})}${row.title||row.url||'Browser'}</chiso-ui-button>`)}</div>`:nothing}${this.browserRecent.length?html`<h2>Recent pages</h2><div class="native-browser-recent">${this.browserRecent.slice(0,4).map(entry=>html`<chiso-ui-button variant="quiet" full-width tooltip=${entry.url} @click=${()=>this.navigateBrowser(tab,entry.url)}>${icon(Globe2,{size:23})}<span>${entry.title}</span></chiso-ui-button>`)}</div>`:nothing}</div>`;
   }
   private async copyBrowserURL(url: string) {
     this.browserMenuOpen = false;
@@ -867,16 +970,15 @@ export class ChisoSDKUtility extends LitElement {
     this.paintAll();
   }
   private browserView(tab: UtilityTab): TemplateResult {
-    const state = this.browserStates.get(tab.id);
+    const state=this.browserStates.get(tab.id),mine=this.browserMine(tab),owner=state?.stream?.owner,host=this.browserHostLabel(tab),remote=tab.browserHost!==undefined&&tab.browserHost!=='@choose';
+    const control=mine?MousePointer2:owner?.kind==='agent'?Bot:owner?CircleUserRound:MousePointer2;
+    const hint=this.browserControlLabel(tab),nativeCapable=!!window.__chisoDesktopBrowser?.streaming;
+    const endpoint=remote?this.browserEndpoint(tab):'';
     return html`<section class="native-browser"><div class="native-browser-toolbar">
-      <div class="native-browser-history"><chiso-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Back" tooltip="Back" ?disabled=${!state?.canGoBack} @click=${() => this.browserSend({type:'back',id:tab.id})}>${icon(ArrowLeft,{size:16})}</chiso-ui-button><chiso-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Forward" tooltip="Forward" ?disabled=${!state?.canGoForward} @click=${() => this.browserSend({type:'forward',id:tab.id})}>${icon(ChevronRight,{size:16})}</chiso-ui-button><chiso-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Reload" tooltip="Reload" ?disabled=${!tab.url} @click=${() => this.browserSend({type:'reload',id:tab.id})}>${icon(RefreshCw,{size:15})}</chiso-ui-button></div>
-      <chiso-ui-text-field class="native-browser-address" size="small" type="text" aria-label="Search or enter a URL" placeholder="Search or enter a URL" .value=${tab.url || ''} @keydown=${(event: KeyboardEvent) => { if (event.key === 'Enter') { this.navigateBrowser(tab, (event.target as ChisoUITextField).liveValue); (event.target as ChisoUITextField).blur(); } }}></chiso-ui-text-field>
-      <div class="native-browser-actions"><chiso-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Open in default browser" tooltip="Open in default browser" ?disabled=${!tab.url} @click=${() => this.browserSend({type:'external',url:tab.url})}>${icon(ExternalLink,{size:15})}</chiso-ui-button><chiso-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Browser options" tooltip="Browser options" haspopup="menu" .expanded=${this.browserMenuOpen} @click=${() => { this.browserMenuOpen = !this.browserMenuOpen; this.paintAll(); }}>${icon(Ellipsis,{size:17})}</chiso-ui-button>${popupPresence(this.browserMenuOpen ? html`<chiso-ui-menu class="native-browser-menu" label="Browser options" @menu-dismiss=${() => { this.browserMenuOpen = false; this.paintAll(); }}><chiso-ui-menu-item @click=${() => { this.browserMenuOpen = false; this.addTab('browser'); }}>New browser tab</chiso-ui-menu-item>${tab.url ? html`<chiso-ui-menu-item @click=${() => void this.copyBrowserURL(tab.url || '')}>Copy URL</chiso-ui-menu-item>` : nothing}</chiso-ui-menu>` : nothing)}</div>
-    </div>${this.browserError ? html`<div class="native-browser-error" role="alert">${this.browserError}</div>` : nothing}<div class="native-browser-viewport">${!tab.url ? html`<div class="native-browser-home"><h2>Tools</h2><div class="native-browser-tool-grid">
-      <chiso-ui-button size="small" variant="secondary" full-width @click=${() => this.chooseTool('changes')}>${icon(GitCompare,{size:16})}<span>Changes</span></chiso-ui-button>
-      <chiso-ui-button size="small" variant="secondary" full-width @click=${() => this.chooseTool('files')}>${icon(Folder,{size:16})}<span>Files</span></chiso-ui-button>
-      <chiso-ui-button size="small" variant="secondary" full-width @click=${() => this.chooseTool('pages')}>${icon(NotebookPen,{size:16})}<span>New page</span></chiso-ui-button>
-    </div>${this.browserRecent.length ? html`<h2>Recent pages</h2><div class="native-browser-recent">${this.browserRecent.slice(0,4).map(entry => html`<chiso-ui-button variant="quiet" full-width tooltip=${entry.url} @click=${() => this.navigateBrowser(tab,entry.url)}>${icon(Globe2,{size:23})}<span>${entry.title}</span></chiso-ui-button>`)}</div>` : nothing}</div>` : nothing}</div></section>`;
+      <div class="native-browser-history"><chiso-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Back" tooltip="Back" ?disabled=${!mine||!state?.canGoBack} @click=${()=>this.browserCommand(tab,'back')}>${icon(ArrowLeft,{size:16})}</chiso-ui-button><chiso-ui-button class="browser-forward" icon-only size="small" variant="quiet" tone="muted" accessible-label="Forward" tooltip="Forward" ?disabled=${!mine||!state?.canGoForward} @click=${()=>this.browserCommand(tab,'forward')}>${icon(ChevronRight,{size:16})}</chiso-ui-button><chiso-ui-button class="browser-reload" icon-only size="small" variant="quiet" tone="muted" accessible-label="Reload" tooltip="Reload" ?disabled=${!mine||!tab.url} @click=${()=>this.browserCommand(tab,'reload')}>${icon(RefreshCw,{size:15})}</chiso-ui-button></div>
+      <div class="native-browser-addressbox">${tab.browserHost==='@choose'?html`<span class="native-browser-location">${icon(Monitor,{size:15})}</span>`:tab.url&&(remote||nativeCapable)?html`<chiso-ui-button class="native-browser-owner" size="small" variant="quiet" toggle .pressed=${mine} accessible-label=${`Browser on ${host}. ${mine?'You are controlling':owner?owner.name+' is controlling':'Viewing'}. ${hint}`} tooltip=${hint} @click=${()=>this.toggleBrowserControl(tab)}>${icon(control,{size:15})}<span>${host}</span></chiso-ui-button>`:html`<span class="native-browser-location">${icon(Monitor,{size:15})}${host}</span>`}<span class="native-browser-address-divider"></span><chiso-ui-text-field class="native-browser-address" size="small" type="text" aria-label="Search or enter a URL" placeholder="Search or enter a URL" .readonly=${!mine} .value=${tab.url||''} @keydown=${(event:KeyboardEvent)=>{if(event.key==='Enter'&&mine){this.navigateBrowser(tab,(event.target as ChisoUITextField).liveValue);(event.target as ChisoUITextField).blur();}}}></chiso-ui-text-field></div>
+      <div class="native-browser-actions"><chiso-ui-button icon-only size="small" variant="quiet" tone="muted" accessible-label="Browser options" tooltip="Browser options" haspopup="menu" .expanded=${this.browserMenuOpen} @click=${()=>{this.browserMenuOpen=!this.browserMenuOpen;this.paintAll();}}>${icon(Ellipsis,{size:17})}</chiso-ui-button>${popupPresence(this.browserMenuOpen?html`<chiso-ui-menu class="native-browser-menu" label="Browser options" @menu-dismiss=${()=>{this.browserMenuOpen=false;this.paintAll();}}><chiso-ui-menu-item ?disabled=${!mine||!tab.url} @click=${()=>{this.browserMenuOpen=false;this.browserCommand(tab,'reload');this.paintAll();}}>Reload</chiso-ui-menu-item>${window.__chisoDesktopBrowser?html`<chiso-ui-menu-item @click=${()=>{this.browserMenuOpen=false;this.newBrowser(undefined,false);}}>New local browser tab</chiso-ui-menu-item>`:nothing}${this.browserChoices().map(([source,caps])=>html`<chiso-ui-menu-item @click=${()=>{this.browserMenuOpen=false;this.newBrowser(source,false);}}>New browser tab on ${caps.host}</chiso-ui-menu-item>`)}${tab.url?html`<chiso-ui-menu-item @click=${()=>void this.copyBrowserURL(tab.url||'')}>Copy URL</chiso-ui-menu-item><chiso-ui-menu-item @click=${()=>void this.closeBrowserSource(tab)}>Close browser tab</chiso-ui-menu-item>`:nothing}</chiso-ui-menu>`:nothing)}</div>
+    </div>${this.browserError?html`<div class="native-browser-error" role="alert">${this.browserError}<chiso-ui-button icon-only size="small" variant="quiet" accessible-label="Dismiss browser error" @click=${()=>{this.browserError='';this.paintAll();}}>${icon(X,{size:13})}</chiso-ui-button></div>`:nothing}<div class="native-browser-viewport">${this.browserCreating.has(tab.id)?html`<div class="browser-working" role="status">Working…</div>`:remote&&tab.url?keyed(tab.id,html`<chiso-remote-browser .endpoint=${endpoint} .tabId=${tab.id} .initial=${state?.stream} @browser-client-state=${(e:CustomEvent<BrowserClientState>)=>this.browserClientState(tab.id,endpoint,e.detail)} @browser-operation-error=${(e:CustomEvent<{error:string}>)=>{this.browserError=e.detail.error;this.paintAll();}}></chiso-remote-browser>`):!tab.url?this.browserHome(tab):nothing}</div></section>`;
   }
   private async loadChanges() {
     this.changesError = '';
@@ -2281,8 +2383,18 @@ export class ChisoSDKUtility extends LitElement {
     chiso-sdk-utility .native-browser { display:flex; flex-direction:column; height:100%; min-width:0; background:var(--ui-surface-base); }
     chiso-sdk-utility .native-browser-toolbar { position:relative; z-index:var(--ui-z-local); display:flex; align-items:center; gap:var(--ui-space-3); box-sizing:border-box; min-height:var(--ui-control-lg); padding:var(--ui-space-2) var(--ui-space-4); }
     chiso-sdk-utility .native-browser-history, chiso-sdk-utility .native-browser-actions { display:flex; align-items:center; flex:none; gap:var(--ui-space-1); }
+    chiso-sdk-utility .native-browser-addressbox { display:flex; align-items:center; flex:1; min-width:0; gap:var(--ui-space-1); padding:var(--ui-space-1); border:1px solid var(--ui-border); border-radius:var(--ui-radius-pill); }
+    chiso-sdk-utility .native-browser-owner { flex:none; }
+    chiso-sdk-utility .native-browser-owner::part(button) { border-radius:var(--ui-radius-pill); }
+    chiso-sdk-utility .native-browser-owner[pressed] svg { fill:currentColor; stroke-width:1; }
+    chiso-sdk-utility .native-browser-owner span { max-width:10em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    chiso-sdk-utility .native-browser-location { display:inline-flex; align-items:center; gap:var(--ui-space-2); padding-inline:var(--ui-space-3); color:var(--ui-text-muted); font-size:var(--ui-text-sm); white-space:nowrap; }
+    chiso-sdk-utility .native-browser-address-divider { height:var(--ui-icon-sm); width:var(--ui-border-width,thin); flex:none; background:var(--ui-border); }
+    chiso-sdk-utility .browser-working { display:grid; place-items:center; height:100%; color:var(--ui-text-muted); font-size:var(--ui-text-sm); }
+    chiso-sdk-utility .native-browser-error { display:flex; align-items:center; justify-content:space-between; gap:var(--ui-space-4); }
+    chiso-sdk-utility .native-browser-open-tabs { display:flex; flex-direction:column; margin-bottom:var(--ui-space-7); }
     chiso-sdk-utility .native-browser-address { flex:1; min-width:0; }
-    chiso-sdk-utility .native-browser-address::part(input) { border-radius:var(--ui-radius-pill); background:var(--ui-surface-base); }
+    chiso-sdk-utility .native-browser-address::part(input) { border:0; box-shadow:none; background:var(--ui-surface-base); }
     chiso-sdk-utility .native-browser-viewport { flex:1; min-width:0; min-height:0; overflow:auto; background:var(--ui-surface-base); }
     chiso-sdk-utility .native-browser-error { padding:var(--ui-space-3) var(--ui-space-5); color:var(--ui-danger); border-bottom:1px solid var(--ui-border); font-size:var(--ui-text-sm); }
     chiso-sdk-utility .native-browser-home { box-sizing:border-box; max-width:var(--ui-utility-home-width); margin:0 auto; padding:var(--ui-space-9) var(--ui-space-7); }
@@ -2295,7 +2407,7 @@ export class ChisoSDKUtility extends LitElement {
     chiso-sdk-utility .native-browser-recent chiso-ui-button svg { color:var(--ui-text-muted); }
     chiso-sdk-utility .native-browser-recent chiso-ui-button span { display:block; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     @container(max-width:570px) { chiso-sdk-utility .native-browser-toolbar { gap:var(--ui-space-1); padding-inline:var(--ui-space-2); } chiso-sdk-utility .native-browser-home { padding:var(--ui-space-7) var(--ui-space-5); } chiso-sdk-utility .native-browser-recent { grid-template-columns:repeat(2,minmax(0,1fr)); } }
-    @container(max-width:390px) { chiso-sdk-utility .native-browser-tool-grid { grid-template-columns:1fr; } chiso-sdk-utility .native-browser-actions chiso-ui-button:first-child { display:none; } }
+    @container(max-width:390px) { chiso-sdk-utility .native-browser-tool-grid { grid-template-columns:1fr; } chiso-sdk-utility .native-browser-history .browser-forward { display:none; } chiso-sdk-utility .native-browser-history .browser-reload { display:none; } }
     chiso-sdk-utility chiso-side-chat { display:flex; height:100%; }
     chiso-sdk-utility .utility-body { flex:1; min-height:0; min-width:0; overflow:hidden; container-type:inline-size; }
     chiso-sdk-utility chiso-meetings { display:block; height:100%; }

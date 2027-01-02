@@ -12,6 +12,7 @@
     window.addEventListener('keydown', releaseTarget, true);
   }
   const state = window[stateKey];
+  state.documentID ||= Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(16)).join('-');
   const activeTarget = () => state.target?.isConnected ? state.target : document.activeElement;
   const cue = (target, action) => {
     if (!showCue) return;
@@ -273,6 +274,7 @@
       default:
         throw new Error('Unsupported browser action');
     }
+    if(command.action === "inspect") result.documentID = state.documentID;
     return JSON.stringify({result});
   } catch (error) {
     return JSON.stringify({error:String(error?.message || error)});

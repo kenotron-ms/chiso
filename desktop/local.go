@@ -156,6 +156,14 @@ func (c *Companion) configureServer(token string, enabled *bool, port *int) (Loc
 // its config, session socket, and durable pane data live under this app's own
 // Application Support directory, away from any separately installed Chiso.
 func (c *Companion) startLocalChiso() (string, error) {
+	if desktopEnv("CHISO_DEV_INSTANCE") == "1" && desktopEnv("CHISO_NATIVE_DEV_URL") != "" {
+		u, e := url.Parse(desktopEnv("CHISO_NATIVE_DEV_URL"))
+		if e != nil || u.Scheme != "http" || u.Hostname() != "127.0.0.1" || u.Port() != "8313" || u.User != nil {
+			return "", fmt.Errorf("native dev requires dev-local on 127.0.0.1:8313")
+		}
+		c.local = &runningLocal{url: u.String(), service: true}
+		return u.String(), nil
+	}
 	c.localStartMu.Lock()
 	defer c.localStartMu.Unlock()
 	c.mu.Lock()
@@ -370,6 +378,9 @@ func localServerEnv(root, macOSDir string) []string {
 			}
 			env = append(filtered, "GH_TOKEN=chiso-actions-fixture-only", "CHISO_UPDATE_API_URL="+strings.TrimRight(fixture, "/")+"/repos/kenotron-ms/chiso/releases/latest")
 		}
+	}
+	if socket, e := browserControlSocketPath(); e == nil {
+		env = append(env, "CHISO_BROWSER_CONTROL_SOCKET="+socket)
 	}
 	return append(env,
 		"PATH="+strings.Join(search, string(os.PathListSeparator)),

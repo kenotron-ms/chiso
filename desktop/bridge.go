@@ -5,16 +5,20 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"github.com/kenotron-ms/chiso/internal/browserhost"
 	"net/url"
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 type browserMessage struct {
 	Type       string             `json:"type"`
+	Scale      float64            `json:"scale"`
+	Control    *bool              `json:"control,omitempty"`
 	ID         string             `json:"id"`
 	URL        string             `json:"url"`
 	Visible    bool               `json:"visible"`
@@ -198,6 +202,23 @@ func (c *Companion) browserMessage(window application.Window, raw string, origin
 			c.emitMacAutomaticUpdateStatus()
 			return
 		}
+		if message.Type == "stream-control" {
+			c.bridgeMu.Unlock()
+			var actionErr error
+			if message.Control != nil {
+				actionErr = c.browserNativeControl(message.ID, *message.Control)
+			}
+			c.bridgeMu.Lock()
+			_, tabs := c.browserState()
+			c.bridgeMu.Unlock()
+			state := map[string]any{"tabs": tabs, "host": c.browserHostname}
+			if actionErr != nil {
+				state["error"] = actionErr.Error()
+			}
+			data, _ := json.Marshal(state)
+			c.evalChisoJS("window.__chisoDesktopReceive?.(" + string(data) + ")")
+			return
+		}
 		defer c.bridgeMu.Unlock()
 		var actionErr error
 		switch message.Type {
@@ -207,6 +228,10 @@ func (c *Companion) browserMessage(window application.Window, raw string, origin
 				hasViewport := message.Rect.Width > 0 && message.Rect.Height > 0
 				if hasViewport {
 					c.browserRect = message.Rect
+					c.browserScale = message.Scale
+					if !(c.browserScale >= 1 && c.browserScale <= 2) {
+						c.browserScale = 1
+					}
 				}
 				c.browserVisible = message.Visible && hasViewport
 				c.browserExclusions = validBrowserExclusions(message.Exclusions)
@@ -227,14 +252,27 @@ func (c *Companion) browserMessage(window application.Window, raw string, origin
 			}
 			if actionErr == nil {
 				actionErr = c.browserOpen(message.ID, address, true)
+				if actionErr == nil && c.browserStreams != nil {
+					ctx, stop := context.WithTimeout(context.Background(), 3*time.Second)
+					_, actionErr = c.browserStreams.Ensure(ctx, browserhost.ScopeForNative(message.ID), message.ID, address)
+					stop()
+				}
 			}
 		case "navigate":
+			if !c.browserNativeMayInput(message.ID) {
+				actionErr = browserhost.ErrControl
+				break
+			}
 			address, err := c.prepareBrowserURL(message.URL)
 			actionErr = err
 			if actionErr == nil {
 				actionErr = c.browserAction(message.ID, "navigate", address.String())
 			}
 		case "back", "forward", "reload":
+			if !c.browserNativeMayInput(message.ID) {
+				actionErr = browserhost.ErrControl
+				break
+			}
 			actionErr = c.browserAction(message.ID, message.Type, "")
 		case "external":
 			address, err := prepareExternalURL(message.URL)
@@ -256,7 +294,12 @@ func (c *Companion) browserMessage(window application.Window, raw string, origin
 			Active string            `json:"active"`
 			Tabs   []browserTabState `json:"tabs"`
 			Error  string            `json:"error,omitempty"`
-		}{Active: active, Tabs: tabs}
+			Host   string            `json:"host"`
+			Closed []string          `json:"closed,omitempty"`
+		}{Active: active, Tabs: tabs, Host: c.browserHostname}
+		if c.browserStreams != nil {
+			state.Closed = c.browserStreams.ClosedIDs()
+		}
 		if actionErr != nil {
 			state.Error = actionErr.Error()
 		}

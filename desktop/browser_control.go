@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +15,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/kenotron-ms/chiso/internal/browserhost"
 )
 
 const (
@@ -57,8 +60,9 @@ type browserEvalOutcome struct {
 }
 
 type browserRefSnapshot struct {
-	URL       string
-	Selectors map[string]string
+	DocumentID string
+	URL        string
+	Selectors  map[string]string
 }
 
 func browserControlSocketPath() (string, error) {
@@ -73,6 +77,7 @@ func browserControlSocketPath() (string, error) {
 }
 
 func (c *Companion) startBrowserControl() error {
+	c.initBrowserStreams()
 	path, err := browserControlSocketPath()
 	if err != nil {
 		return err
@@ -108,6 +113,8 @@ func (c *Companion) startBrowserControl() error {
 		return err
 	}
 	mux := http.NewServeMux()
+	mux.HandleFunc("/api/sdk-browser", c.handleBrowserStreams)
+	mux.HandleFunc("/api/sdk-browser/", c.handleBrowserStreams)
 	mux.HandleFunc("GET /tabs", c.handleBrowserControlTabs)
 	mux.HandleFunc("POST /action", c.handleBrowserControlAction)
 	server := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
@@ -121,6 +128,9 @@ func (c *Companion) startBrowserControl() error {
 }
 
 func (c *Companion) stopBrowserControl() {
+	if c.browserStreams != nil {
+		c.browserStreams.Detach()
+	}
 	c.mu.Lock()
 	server, listener, path := c.browserControl, c.browserListener, c.browserSocket
 	c.browserControl, c.browserListener, c.browserSocket = nil, nil, ""
@@ -169,6 +179,29 @@ func (c *Companion) handleBrowserControlAction(writer http.ResponseWriter, reque
 	}
 	if len(command.URL) > 4000 || len(command.Selector) > 1000 || len(command.Text) > 16000 || len(command.Script) > maxBrowserEvalScriptBytes {
 		http.Error(writer, "Browser command too large", http.StatusBadRequest)
+		return
+	}
+	if c.browserStreams != nil {
+		scope := browserhost.ScopeForNative(command.ID)
+		if command.SessionID != "" {
+			if !chatSessionID.MatchString(command.SessionID) {
+				http.Error(writer, "Invalid chat identity", 400)
+				return
+			}
+			scope = "chat-" + command.SessionID
+		}
+		c.importBrowserStreams(scope)
+		data, _ := json.Marshal(command)
+		var action browserhost.Command
+		_ = json.Unmarshal(data, &action)
+		ctx, stop := context.WithTimeout(request.Context(), 20*time.Second)
+		defer stop()
+		result, e := c.browserStreams.Action(ctx, scope, action)
+		if e != nil {
+			http.Error(writer, e.Error(), 409)
+			return
+		}
+		browserControlJSON(writer, result)
 		return
 	}
 	if command.Action == "new_tab" {
@@ -241,6 +274,12 @@ func (c *Companion) runBrowserControl(command browserControlCommand) (any, error
 			return nil, errors.New("choose either ref or selector")
 		}
 		snapshot := c.browserRefs[id]
+		if snapshot.DocumentID != "" {
+			doc, e := c.browserEvaluate(id, "String(window[Symbol.for('chiso.browserAutomation')]?.documentID||'')")
+			if e != nil || doc != snapshot.DocumentID {
+				return nil, errors.New("page changed; inspect again")
+			}
+		}
 		for _, tab := range tabs {
 			if tab.ID == id && tab.URL != snapshot.URL {
 				return nil, errors.New("page changed; inspect again")
@@ -286,10 +325,7 @@ func (c *Companion) runBrowserControl(command browserControlCommand) (any, error
 		if command.Action == "key" && !strings.Contains("|Enter|Tab|Escape|Backspace|ArrowLeft|ArrowUp|ArrowRight|ArrowDown|Home|End|Delete|", "|"+command.Key+"|") {
 			return nil, errors.New("unsupported key")
 		}
-		code, err := assets.ReadFile("assets/automation.js")
-		if err != nil {
-			return nil, err
-		}
+		code := []byte(browserhost.AutomationScript)
 		arguments, err := json.Marshal(command)
 		if err != nil {
 			return nil, err
@@ -310,10 +346,11 @@ func (c *Companion) runBrowserControl(command browserControlCommand) (any, error
 		}
 		if command.Action == "inspect" {
 			var page struct {
-				URL   string `json:"url"`
-				Title string `json:"title"`
-				Text  string `json:"text"`
-				Nodes []struct {
+				DocumentID string `json:"documentID"`
+				URL        string `json:"url"`
+				Title      string `json:"title"`
+				Text       string `json:"text"`
+				Nodes      []struct {
 					Selector string            `json:"selector"`
 					Role     string            `json:"role"`
 					Name     string            `json:"name"`
@@ -351,7 +388,7 @@ func (c *Companion) runBrowserControl(command browserControlCommand) (any, error
 			if c.browserRefs == nil {
 				c.browserRefs = make(map[string]browserRefSnapshot)
 			}
-			c.browserRefs[id] = browserRefSnapshot{URL: page.URL, Selectors: selectors}
+			c.browserRefs[id] = browserRefSnapshot{URL: page.URL, Selectors: selectors, DocumentID: page.DocumentID}
 			return map[string]any{"url": page.URL, "title": page.Title, "text": page.Text, "tree": strings.Join(tree, "\n"), "semantics": "DOM/ARIA", "elements": elements}, nil
 		}
 		return outcome.Result, nil

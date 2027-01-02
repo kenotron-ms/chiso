@@ -1,0 +1,59 @@
+GoVNC
+Copyright 2026 Anchor Browser
+This product includes software developed at Anchor Browser.
+
+GoVNC (Anchor Browser), 7e0e1c7c0ff8e5b9594a65774719502cd7ceb70a, Apache-2.0.
+https://github.com/anchorbrowser/govnc
+
+noVNC 1.7.0, MPL-2.0. The unmodified core is bundled in the Chiso viewer.
+https://github.com/novnc/noVNC/tree/v1.7.0
+
+The input adapter and cursor observer are reused from the Chiso direct browser
+spike. Guacamole Keyboard is the Apache-2.0 implementation used by Neko 3.2.0;
+its original copyright/license header is retained in guacamole-keyboard.js.
+
+Mac editing command names are adapted from Playwright 1.64.1
+macEditingCommands.ts, copyright Google Inc. and Microsoft Corporation,
+Apache-2.0; the original copyright/license header is retained.
+https://github.com/microsoft/playwright/blob/v1.64.1/packages/playwright-core/src/server/macEditingCommands.ts
+
+The native desktop app depends on Wails v3.0.0-beta.28 (MIT).
+https://github.com/wailsapp/wails
+The WebKit diagnostic selectors are guarded runtime calls; no WebKit
+implementation is vendored. AppKit and WebKit are supplied by macOS.
+
+Native wheel coordinate/window association follows Chromium cocoa_test_event_utils.mm.
+Copyright 2014 The Chromium Authors. BSD-3-Clause.
+https://chromium.googlesource.com/chromium/src/+/5960a0c6841d5ec6de00978177beb00a93d92a7e/ui/events/test/cocoa_test_event_utils.mm
+
+// Copyright 2015 The Chromium Authors
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are
+// met:
+//
+//    * Redistributions of source code must retain the above copyright
+// notice, this list of conditions and the following disclaimer.
+//    * Redistributions in binary form must reproduce the above
+// copyright notice, this list of conditions and the following disclaimer
+// in the documentation and/or other materials provided with the
+// distribution.
+//    * Neither the name of Google LLC nor the names of its
+// contributors may be used to endorse or promote products derived from
+// this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+// "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+// LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+// A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+// OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+// SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+// LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+// DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+// THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+// (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Unmodified noVNC source: https://github.com/novnc/noVNC/tree/v1.7.0
+Chiso viewer source: https://github.com/kenotron-ms/chiso/tree/main/web/src/lib/browser
+See browser-apache-2.0.txt and browser-mpl-2.0.txt for license terms.

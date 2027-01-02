@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/kenotron-ms/chiso/internal/browserhost"
 	"log"
 	"net"
 	"net/http"
@@ -59,6 +60,9 @@ func (b *syncBuffer) String() string {
 }
 
 type Companion struct {
+	browserStreams    *browserhost.Manager
+	browserHostname   string
+	browserScale      float64
 	mu                sync.Mutex
 	localStartMu      sync.Mutex
 	bridgeMu          sync.Mutex
@@ -190,6 +194,9 @@ func (c *Companion) SaveQuitPreference(token string, keep bool) error {
 }
 
 func (c *Companion) shouldQuit() bool {
+	if desktopEnv("CHISO_DEV_INSTANCE") == "1" {
+		return true
+	}
 	if d, err := desktopServerPaths(); err == nil {
 		if installed, _ := d.installed(); installed {
 			return true

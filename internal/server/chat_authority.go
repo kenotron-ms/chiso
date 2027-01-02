@@ -58,6 +58,9 @@ func (s *Server) remoteAgentChatRequest(r *http.Request) bool {
 }
 
 func agentChatPathAllowed(method, path string) bool {
+	if path == "/api/sdk-browser" || strings.HasPrefix(path, "/api/sdk-browser/") {
+		return method == http.MethodGet || method == http.MethodPost || method == http.MethodDelete
+	}
 	if path == "/api/resolve/readiness" {
 		return method == http.MethodGet
 	}
@@ -207,6 +210,7 @@ func (s *Server) remoteChatBridgeRequest(r *http.Request) bool {
 		}
 	}
 	return path == "/api/sdk-chats" || strings.HasPrefix(path, "/api/sdk-chats/") ||
+		path == "/api/sdk-browser" || strings.HasPrefix(path, "/api/sdk-browser/") ||
 		path == "/api/sdk-work" || strings.HasPrefix(path, "/api/sdk-work/") ||
 		path == "/api/sdk-projects" || strings.HasPrefix(path, "/api/sdk-projects/") ||
 		path == "/api/sdk-folders" || path == "/api/sdk-chat-start-options" ||

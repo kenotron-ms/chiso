@@ -2,6 +2,8 @@
   if (window.__chisoDesktopBrowser) return;
   window.__chisoDesktopBrowser = {
     chooseChatFolder: true,
+    platform: "mac",
+    streaming: true,
     chatPopout: true,
     send(message) {
       window.webkit.messageHandlers.external.postMessage('chiso.desktop:' + JSON.stringify(message));

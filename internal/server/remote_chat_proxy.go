@@ -5,14 +5,16 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/kenotron-ms/chiso/internal/identity"
 	"io"
 	"log"
 	"net"
 	"net/http"
+	"net/http/httputil"
 	"strings"
 	"time"
 
+	"github.com/kenotron-ms/chiso/internal/browserhost"
+	"github.com/kenotron-ms/chiso/internal/identity"
 	"github.com/kenotron-ms/chiso/internal/termuxbridge"
 	"github.com/kenotron-ms/chiso/internal/transport"
 )
@@ -134,7 +136,27 @@ func (s *Server) handleRemoteChatProxy(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if rest == "/api/sdk-browser" || strings.HasPrefix(rest, "/api/sdk-browser/") {
+		if !browserhost.SameOrigin(r) {
+			http.Error(w, "Browser access unavailable", 403)
+			return
+		}
+		// The gateway validates the browser origin; the SSH bridge uses its
+		// own local authority and backend Host, for HTTP and WebSockets alike.
+		out.Header.Del("Origin")
+	}
 	identity.ExpandHeaders(out.Header)
+	if strings.HasPrefix(rest, "/api/sdk-browser/") && strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+		proxy := httputil.ReverseProxy{Transport: transport, Director: func(request *http.Request) {
+			request.URL = out.URL
+			request.Host = out.Host
+			request.Header = out.Header.Clone()
+		}, ErrorHandler: func(w http.ResponseWriter, _ *http.Request, _ error) {
+			http.Error(w, "Remote browser unavailable", 502)
+		}}
+		proxy.ServeHTTP(w, r)
+		return
+	}
 	started := time.Now()
 	response, err := transport.RoundTrip(out)
 	if err != nil {
