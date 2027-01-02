@@ -11,6 +11,15 @@ func (m *Manager) Action(ctx context.Context, scope string, c Command) (any, err
 		return map[string]any{"tabs": m.List(scope)}, nil
 	}
 	if c.Action == "new_tab" {
+		m.newTabAction.Lock()
+		defer m.newTabAction.Unlock()
+		// A repeated creation receipt only reconciles its existing identity.
+		// It must not replay selection after a person's newer navigation.
+		if c.ID != "" {
+			if t, ok := m.Get(scope, c.ID); ok {
+				return map[string]string{"id": t.State().ID}, nil
+			}
+		}
 		var t *Tab
 		var e error
 		if c.ID != "" {

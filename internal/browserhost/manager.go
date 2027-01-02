@@ -19,6 +19,7 @@ type record struct {
 	Closed bool   `json:"closed,omitempty"`
 }
 type Manager struct {
+	newTabAction       sync.Mutex
 	mu                 sync.Mutex
 	create             sync.Mutex
 	tabs               map[string]*Tab

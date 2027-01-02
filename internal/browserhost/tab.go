@@ -89,6 +89,9 @@ type Tab struct {
 func (t *Tab) start(source Source) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.closed {
+		return errors.New("Browser tab closed")
+	}
 	s, e := govnc.NewServer(govnc.Options{Name: "Chiso browser", Width: 1280, Height: 720, MaxSessions: 4})
 	if e != nil {
 		return e
