@@ -8,6 +8,8 @@ package main
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
 #import <QuartzCore/QuartzCore.h>
+#import <objc/runtime.h>
+#import <objc/message.h>
 #include <stdlib.h>
 #include <stdint.h>
 #include <math.h>
@@ -284,9 +286,43 @@ static void browserAppLayers(void* pointer, const char* json, double x, double y
     [CATransaction commit]; CGImageRelease(image);
 }
 
+// WebKit explicitly asks its window for first responder when an editable
+// element is clicked. AppKit can resign the local editor before consulting
+// the proposed responder. Reject that request at this window's boundary.
+static void protectBrowserResponder(NSWindow* window) {
+    Class base = object_getClass(window);
+    NSString* prefix = @"ChisoBrowserResponder_";
+    for (Class cls = base; cls; cls = class_getSuperclass(cls)) {
+        if ([NSStringFromClass(cls) hasPrefix:prefix]) return;
+    }
+    NSString* name = [prefix stringByAppendingString:NSStringFromClass(base)];
+    Class guarded = NSClassFromString(name);
+    if (!guarded) {
+        guarded = objc_allocateClassPair(base, name.UTF8String, 0);
+        SEL sel = @selector(makeFirstResponder:);
+        IMP guard = imp_implementationWithBlock(^BOOL(NSWindow* host, NSResponder* proposed) {
+            if ([proposed isKindOfClass:[NSView class]]) {
+                for (NSView* v = (NSView*)proposed; v; v = v.superview) {
+                    if ([v isKindOfClass:[ChisoUtilityBrowser class]]) {
+                        ChisoUtilityBrowser* browser = (ChisoUtilityBrowser*)v;
+                        if (browser->viewerControlled || browser->captureOnly) return NO;
+                        break;
+                    }
+                }
+            }
+            struct objc_super parent = {host, base};
+            return ((BOOL (*)(struct objc_super*, SEL, NSResponder*))objc_msgSendSuper)(&parent, sel, proposed);
+        });
+        class_addMethod(guarded, sel, guard, method_getTypeEncoding(class_getInstanceMethod(base, sel)));
+        objc_registerClassPair(guarded);
+    }
+    object_setClass(window, guarded);
+}
+
 static void* browserCreate(void* windowPtr, const char* address) {
     NSWindow* window = (NSWindow*)windowPtr;
     if (window == nil || window.contentView == nil) return NULL;
+    protectBrowserResponder(window);
     WKWebViewConfiguration* configuration = [[WKWebViewConfiguration alloc] init];
     // WebKit can turn an outside mouse-up into a click on a common ancestor.
     // Let the up finish the gesture, then consume only its marked click before
