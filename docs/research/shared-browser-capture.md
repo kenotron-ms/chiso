@@ -183,3 +183,13 @@ Intel macOS 26.7.3 ran `6cdb41c5` without the CI overlay. The selected native fi
 The last disconnect hid the source and the snapshot count held at 48 for 1.8 seconds. A fresh CLI viewer recovered the same blue tab, load marker and unsaved draft with one document request. The native key events were posted by the CI helper. Remote viewer input on Mac remains unqualified. [Inspected artifact](https://github.com/kenotron-ms/chiso/actions/runs/53298263055/artifacts/18467085374)
 
 Go build, Go vet and frontend check:fast passed. The fresh Linux regression painted its static first frame in 41.1 ms, delivered twelve edits once each at DPR 2, hit all four corners after resize and retained its draft across reconnect.
+
+## Exclusive primary clicks on a shared Mac tab
+
+The native adapter owns control of each retained WKWebView. A viewer sends a fitted-frame coordinate and its ownership generation. The adapter checks the capture lease and generation before delivering one AppKit mouse pair to that view. The local tab toolbar can reclaim or release control.
+
+Intel macOS 26.7.3 exercised `a0c285b8`. The desktop viewer targeted (174.67, 226.88) CSS in a 526 × 812 source. The button received one trusted press, release and click at (174, 226). The other native tab retained focus, received a trusted `b` and changed from `a` to `ab` without a blur. Desktop and phone-width toolbars agreed on Viewer 1, Viewer 2, No controller and Mac user, each with zero horizontal overflow. Late clicks, including one from an earlier generation of the same socket, added no events. Closing the displaced desktop left local control intact. [Mac run](https://github.com/kenotron-ms/chiso/actions/runs/53301778864)
+
+After the last viewer closed, snapshot requests held at 87 for 1.8 seconds. A fresh CLI viewer recovered the same tab, load marker and unsaved draft after one document request. The app used an isolated fixture chat matching the dev-local owner ID, emulated phone dimensions and helper-posted local keys. Native viewer dragging, wheel, text entry and viewport resizing remain open. [Inspected artifact](https://github.com/kenotron-ms/chiso/actions/runs/53301778864/artifacts/18466729785)
+
+Go build, Go vet and frontend check:fast passed. On Linux the final static page painted in 39.7 ms. The 512 × 512 CSS pane at DPR 2 decoded to 1024 × 1024, delivered all twelve edits once, and hit four corners after resize. Reattachment preserved the document. The reconstruction trial retains its prior evaluator-exposure limitation.
