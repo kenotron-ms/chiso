@@ -66,11 +66,69 @@ type Finding struct {
 	Evidence    []string `json:"evidence"`
 }
 type Result struct {
-	Summary  string    `json:"summary"`
-	Evidence []string  `json:"evidence"`
-	Commit   string    `json:"commit"`
-	Findings []Finding `json:"findings,omitempty"`
+	Summary       string         `json:"summary"`
+	Evidence      []string       `json:"evidence"`
+	Commit        string         `json:"commit"`
+	Findings      []Finding      `json:"findings,omitempty"`
+	Investigation *Investigation `json:"investigation,omitempty"`
 }
+
+// Investigation records the reuse decision before a run starts making changes.
+// These are agent observations; the independent verifier must check their merit.
+type Investigation struct {
+	ProjectEvidence []string         `json:"projectEvidence"`
+	Searches        []SolutionSearch `json:"searches"`
+	Options         []SolutionOption `json:"options"`
+	NoOptionsReason string           `json:"noOptionsReason,omitempty"`
+	Recommendation  string           `json:"recommendation"`
+	Reason          string           `json:"reason"`
+}
+type SolutionSearch struct {
+	Query    string   `json:"query"`
+	Evidence []string `json:"evidence"`
+	Summary  string   `json:"summary"`
+}
+type SolutionOption struct {
+	Name        string `json:"name"`
+	Source      string `json:"source"`
+	Fit         string `json:"fit"`
+	Constraints string `json:"constraints"`
+}
+
+func (i Investigation) validate() error {
+	if !nonemptyEvidence(i.ProjectEvidence) || len(i.Searches) == 0 || !slices.Contains([]string{"reuse", "adapt", "build"}, i.Recommendation) || strings.TrimSpace(i.Reason) == "" {
+		return errors.New("investigation requires project evidence, existing-solution searches and a reuse/adapt/build recommendation")
+	}
+	for _, s := range i.Searches {
+		if strings.TrimSpace(s.Query) == "" || strings.TrimSpace(s.Summary) == "" || !nonemptyEvidence(s.Evidence) {
+			return errors.New("each solution search requires its query, findings and inspected sources")
+		}
+	}
+	if len(i.Options) == 0 && (strings.TrimSpace(i.NoOptionsReason) == "" || i.Recommendation != "build") {
+		return errors.New("investigation must compare existing options or explain why none were found")
+	}
+	for _, o := range i.Options {
+		if strings.TrimSpace(o.Name) == "" || strings.TrimSpace(o.Source) == "" || strings.TrimSpace(o.Fit) == "" || strings.TrimSpace(o.Constraints) == "" {
+			return errors.New("each existing option requires a name, source, fit and constraints")
+		}
+	}
+	return nil
+}
+
+func nonemptyEvidence(evidence []string) bool {
+	return len(evidence) > 0 && !slices.ContainsFunc(evidence, func(s string) bool { return strings.TrimSpace(s) == "" })
+}
+
+func hasInvestigation(r Run) bool {
+	for _, a := range r.Attempts {
+		var result Result
+		if a.Kind == "investigate" && a.State == "completed" && json.Unmarshal(a.Result, &result) == nil && result.Investigation != nil && result.Investigation.validate() == nil {
+			return true
+		}
+	}
+	return false
+}
+
 type Chat struct {
 	ID              string `json:"id"`
 	ProjectPath     string `json:"projectPath"`
@@ -314,6 +372,12 @@ func Drive(ctx context.Context, dir string, c Client, resume bool, out io.Writer
 					}
 				}
 			}
+			// Reconcile any in-flight attempt first, including runs created by an
+			// older binary. Before any further dispatch, record a reuse decision.
+			if !hasInvestigation(r) {
+				kind = "investigate"
+				task = "Investigate existing solutions for the accepted outcome before selecting an implementation. Inspect reusable project capabilities and search existing products, services, libraries and tools. Compare the best relevant options with custom work and recommend reuse, adapt or build with sources, integration gaps and constraints. Keep the investigation proportionate to the request. Do not change candidate source."
+			}
 			if len(r.Attempts) >= r.Spec.MaxAttempts {
 				r.State = "blocked"
 				r.Detail = "Attempt budget reached"
@@ -483,6 +547,17 @@ func finish(r *Run, a *Attempt) error {
 		if strings.TrimSpace(result.Summary) == "" || len(result.Evidence) == 0 {
 			return errors.New("attempt requires a summary and concrete evidence")
 		}
+		if a.Kind == "investigate" {
+			if result.Investigation == nil {
+				return errors.New("existing-solution investigation report is missing")
+			}
+			if err := result.Investigation.validate(); err != nil {
+				return err
+			}
+			if commit != a.Commit || dirty != a.SourceStatus {
+				return errors.New("investigation changed the candidate source")
+			}
+		}
 		if result.Commit != commit {
 			return errors.New("attempt report names a stale candidate")
 		}
@@ -498,7 +573,7 @@ func finish(r *Run, a *Attempt) error {
 }
 func passed(r Run, a Attempt) bool {
 	var result Result
-	if json.Unmarshal(a.Result, &result) != nil || len(result.Findings) != len(r.Spec.Requirements) {
+	if !hasInvestigation(r) || json.Unmarshal(a.Result, &result) != nil || len(result.Findings) != len(r.Spec.Requirements) {
 		return false
 	}
 	seen := map[int]bool{}
@@ -528,8 +603,19 @@ A successful worker turn alone cannot complete the factory outcome.
 	if a.Kind == "plan" {
 		protocol = `Inspect the supplied contract, candidate and prior results. Write one JSON decision to the result path with action, task and reason. Allowed actions are research, spike, implement, verify, wait.
 Choose the smallest useful bounded action. Use evidence to revise the plan after failures. Do not change source or commits. A research result or a finished implementation does not satisfy delivery.
+Read the existing-solution investigation before choosing architecture or implementation. Prefer reuse or adaptation where it satisfies the outcome. When a new subsystem or evidence invalidates that assessment, use research to revisit existing solutions before custom work. Do not treat comparing two home-grown techniques as a search for existing solutions.
 Use verify when the whole requested outcome could be satisfied. Only independent verification can finish the run. Use wait for an actual missing decision or access, explaining exactly what is needed. Complete pending authorized work before waiting.
 `
+	}
+	if a.Kind == "investigate" {
+		protocol = `Inspect the existing repository and search external primary sources for solutions that could already satisfy the request. Read relevant project knowledge when available. Record actual searches and inspected sources, not hypothetical candidates. Compare products/services, maintained libraries/tools and existing project or harness capabilities where relevant. Check fit, integration effort, licensing, operation/cost and platform constraints; state unknowns explicitly. A small patch needs a small investigation. Do not manufacture alternatives to meet a quota. If no suitable option was found, record where you looked and why. If required source access is unavailable, report that gap honestly rather than inventing research.
+Write one JSON result atomically to the result path:
+{"summary":"...","commit":"actual git HEAD","evidence":["observed source findings"],"investigation":{"projectEvidence":["inspected project path and reusable capability or gap"],"searches":[{"query":"actual search","evidence":["inspected source URL or local reference"],"summary":"what was found"}],"options":[{"name":"existing solution","source":"primary source URL or project path","fit":"requirements it satisfies and gaps","constraints":"license, integration, operating cost/platform limits; state unknowns"}],"noOptionsReason":"required only if no options were found","recommendation":"reuse|adapt|build","reason":"why this choice best meets the requested outcome"}}
+Do not alter source or commit. Keep detailed evidence under the state directory. This assessment does not grant authority to buy, install, publish or otherwise expand the contract.
+`
+	}
+	if a.Kind == "verify" {
+		protocol += "Check the investigation's inspected sources and reuse/adapt/build recommendation against the delivered approach. Treat missing, irrelevant or contradicted research as a failed applicable requirement.\n"
 	}
 	return fmt.Sprintf(`Factory attempt %s (%s).
 The user authorized the following outcome within its stated limits. Read AGENTS.md and relevant existing project guidance. The factory controller owns bookkeeping.

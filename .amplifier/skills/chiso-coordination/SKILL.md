@@ -9,7 +9,9 @@ Sessions are peers. Any authorized person or session can create work, start a se
 
 For accepted software delivery spanning several independent attempts, the built-in
 `chiso factory` command can coordinate native planning, research, implementation
-and verification chats without an overarching goal. Prepare its JSON contract
+and verification chats without an overarching goal. It first investigates
+existing solutions and records a reuse/adapt/build recommendation before planning
+implementation. Prepare its JSON contract
 from the accepted request and project delivery policy, select an isolated worktree,
 and keep private run state outside git. See `docs/guides/software-factory.md` in the
 Chiso source for the command and report formats. Keep the origin conversation as
