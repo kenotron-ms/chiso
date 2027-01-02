@@ -43,6 +43,8 @@ final class DisplayObserver: NSObject, SCStreamOutput, SCStreamDelegate {
     @MainActor
     func startWindow(id: CGWindowID, pid: pid_t) async throws {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        try save("enumeration.json", ["count": content.windows.count, "targetID": id, "targetPID": pid,
+                                      "ownerWindows": content.windows.filter { $0.owningApplication?.processID == pid }.map { $0.windowID }])
         guard let window = content.windows.first(where: {
             $0.windowID == id && $0.owningApplication?.processID == pid
         }) else { throw NSError(domain: "Missing retained source window", code: 1) }
@@ -66,6 +68,7 @@ final class DisplayObserver: NSObject, SCStreamOutput, SCStreamDelegate {
         let s = SCStream(filter: filter, configuration: config, delegate: self)
         stream = s
         try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
+        try save("capture-request.json", ["t": Date().timeIntervalSince1970 * 1000])
         try await s.startCapture()
     }
 
@@ -132,6 +135,9 @@ final class DisplayObserver: NSObject, SCStreamOutput, SCStreamDelegate {
             row["markerHits"] = markerHits(pixels)
             #endif
         }
+        #if WINDOW_CAPTURE
+        if rows.isEmpty { try? save("first-sample.json", row) }
+        #endif
         rows.append(row)
     }
 

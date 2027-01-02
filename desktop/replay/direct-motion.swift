@@ -23,6 +23,35 @@ final class Probe: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
         } catch { fatalError(error.localizedDescription) }
     }
 
+    @MainActor
+    private func bracketWindowCapture(_ view: WKWebView) async throws {
+        let sourceWindow = view.window!
+        sourceWindow.makeFirstResponder(view)
+        var keyLosses = 0
+        let token = NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification,
+                                                           object: sourceWindow, queue: .main) { _ in keyLosses += 1 }
+        defer { NotificationCenter.default.removeObserver(token) }
+        _ = try await view.evaluateJavaScript("""
+            document.querySelector('#draft').focus();
+            window.focusLosses = 0;
+            window.addEventListener('blur', () => window.focusLosses++);
+            true
+            """)
+        let read = "({id: window.counter, focused: document.hasFocus(), field: document.activeElement.id, " +
+                   "blurs: window.focusLosses, width: innerWidth, height: innerHeight, dpr: devicePixelRatio})"
+        let first = try await view.evaluateJavaScript(read)
+        try save("window.json", ["window": sourceWindow.windowNumber, "pid": ProcessInfo.processInfo.processIdentifier,
+                                 "key": sourceWindow.isKeyWindow, "source": first, "t": Date().timeIntervalSince1970 * 1000])
+        let done = output.appendingPathComponent("read-source").path
+        let deadline = Date().addingTimeInterval(45)
+        while !FileManager.default.fileExists(atPath: done) && Date() < deadline {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        let last = try await view.evaluateJavaScript(read)
+        try save("source-after.json", ["source": last, "key": sourceWindow.isKeyWindow, "keyLosses": keyLosses,
+                                       "t": Date().timeIntervalSince1970 * 1000])
+    }
+
     func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
             #if DISPLAY_OBSERVER
@@ -43,6 +72,17 @@ final class Probe: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
                 view.evaluateJavaScript("window.armMotion()", completionHandler: nil)
             }
             #else
+            if CommandLine.arguments.contains("--preflight") {
+                Task { @MainActor in
+                    do { try await self.bracketWindowCapture(view) }
+                    catch {
+                        try? save("source-error.json", ["error": String(describing: error)])
+                        exit(1)
+                    }
+                    NSApp.terminate(nil)
+                }
+                return
+            }
             // Bracket a single compositor read before arming the measured window.
             view.evaluateJavaScript("window.counter") { before, _ in
                 let capture = Process()

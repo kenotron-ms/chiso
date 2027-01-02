@@ -34,6 +34,18 @@ if CommandLine.arguments.count == 4 && CommandLine.arguments[2] == "--quit" {
     exit(exited ? 0 : 1)
 }
 
+precondition(Thread.isMainThread)
+try save("observer-launch.json", ["pid": ProcessInfo.processInfo.processIdentifier, "mainThread": true])
+let app = NSApplication.shared
+guard app.setActivationPolicy(.prohibited) else {
+    try save("window-error.json", ["error": "Cannot set nonactivating policy"])
+    exit(1)
+}
+app.finishLaunching()
+try save("appkit.json", ["policy": app.activationPolicy().rawValue, "active": app.isActive,
+                         "screens": NSScreen.screens.count])
+try save("permission.json", ["preflightAccess": CGPreflightScreenCaptureAccess()])
+
 let observer = DisplayObserver()
 Task { @MainActor in
     do {
@@ -41,7 +53,7 @@ Task { @MainActor in
         let window = try JSONSerialization.jsonObject(with: data) as! [String: Any]
         try await observer.startWindow(id: (window["window"] as! NSNumber).uint32Value,
                                        pid: (window["pid"] as! NSNumber).int32Value)
-        try save("observer-ready.json", ["started": true])
+        try save("observer-ready.json", ["started": true, "t": Date().timeIntervalSince1970 * 1000])
         let deadline = Date().addingTimeInterval(65)
         let path = output.appendingPathComponent("detached").path
         while !manager.fileExists(atPath: path) && Date() < deadline {
@@ -54,4 +66,4 @@ Task { @MainActor in
         exit(1)
     }
 }
-RunLoop.main.run()
+app.run()
