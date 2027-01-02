@@ -53,6 +53,11 @@ chiso factory run --state /absolute/path/run
 chiso factory resume --state /absolute/path/run
 ```
 
+After a planner has recorded an external wait, `resume` asks a fresh planning
+attempt to inspect current evidence. The prior wait stays in the history. A
+still-missing prerequisite produces another inspectable wait. The pending replan
+is durable across controller interruption and does not replay a worker input.
+
 An already dispatched worker may finish while the controller is paused. Stop
 that native chat separately when execution itself must stop. A stopped or archived
 worker leaves a retained hold. The controller can make one recorded recovery

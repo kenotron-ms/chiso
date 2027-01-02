@@ -45,14 +45,15 @@ type Attempt struct {
 	Result            json.RawMessage `json:"result,omitempty"`
 }
 type Run struct {
-	Version   int       `json:"version"`
-	ID        string    `json:"id"`
-	Spec      Spec      `json:"spec"`
-	Server    string    `json:"server"`
-	State     string    `json:"state"`
-	Detail    string    `json:"detail,omitempty"`
-	Attempts  []Attempt `json:"attempts"`
-	CreatedAt time.Time `json:"createdAt"`
+	Version       int       `json:"version"`
+	ID            string    `json:"id"`
+	Spec          Spec      `json:"spec"`
+	Server        string    `json:"server"`
+	State         string    `json:"state"`
+	Detail        string    `json:"detail,omitempty"`
+	ReplanPending bool      `json:"replanPending,omitempty"`
+	Attempts      []Attempt `json:"attempts"`
+	CreatedAt     time.Time `json:"createdAt"`
 }
 type Decision struct {
 	Action string `json:"action"`
@@ -269,6 +270,7 @@ func Drive(ctx context.Context, dir string, c Client, resume bool, out io.Writer
 			if a.State == "cancelled" {
 				return errors.New("native worker was stopped; inspect its chat before a new attempt")
 			}
+			r.ReplanPending = a.Kind == "plan"
 		}
 		r.State = "running"
 		r.Detail = ""
@@ -300,11 +302,15 @@ func Drive(ctx context.Context, dir string, c Client, resume bool, out io.Writer
 						return err
 					}
 					if d.Action == "wait" {
-						r.State = "blocked"
-						r.Detail = d.Reason
-						return persist()
+						if !r.ReplanPending {
+							r.State = "blocked"
+							r.Detail = d.Reason
+							return persist()
+						}
+						task = "Reassess the recorded wait against current evidence and choose the next action."
+					} else {
+						kind, task = d.Action, d.Task
 					}
-					kind, task = d.Action, d.Task
 				} else if previous.Kind == "verify" {
 					if passed(r, previous) {
 						r.State = "done"
@@ -324,6 +330,7 @@ func Drive(ctx context.Context, dir string, c Client, resume bool, out io.Writer
 			}
 			a := Attempt{ID: id, Kind: kind, Task: task, ChatID: id, State: "reserved", Commit: commit, SourceStatus: status, StartedAt: time.Now().UTC(), ResultPath: filepath.Join(dir, id+".json")}
 			r.Attempts = append(r.Attempts, a)
+			r.ReplanPending = false
 			if err := persist(); err != nil {
 				return err
 			}
