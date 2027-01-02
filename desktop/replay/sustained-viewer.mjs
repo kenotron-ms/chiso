@@ -103,6 +103,9 @@ export async function observeSustained({desktop, report, openPane, native, nativ
       if(finished) throw Error('Window observer exited before capture');
       return readFile(path.join(windowOutput,'observer-ready.json'),'utf8').catch(()=>false);
     },'single-window capture');
+    report.observerFilter=JSON.parse(await readFile(path.join(windowOutput,'filter.json'),'utf8'));
+    assert.equal(report.observerFilter.pid,window.pid,'observer must capture the retained app');
+    assert.equal(report.observerFilter.id,window.window,'observer must capture the retained source window');
     await helper('type','d');
     report.composerDuringCapture=JSON.parse((await helper('state')).stdout);
   }
