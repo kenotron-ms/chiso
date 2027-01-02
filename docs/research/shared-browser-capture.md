@@ -225,3 +225,19 @@ The controlling viewer sends edits to the existing WKWebView through its AppKit 
 On Intel Mac, candidate `34dc9f9d` typed `draft` into an empty textarea. ArrowLeft moved the caret to 4, Backspace produced `drat` at 3, and End returned it to 4. Pasting from the desktop viewer clipboard produced two lines, “drat café” and “second line”, at caret 21. The Chromium viewer used CDP to compose `ni` at 23 and commit `你` at 22. WebKit reported a trusted composition end. Phone-width takeover removed the next candidate `pending` (29 → 22). The successor appended `!` at 23. Late commits from the former generation left both the value and caret intact. [Intel Mac qualification](https://github.com/kenotron-ms/chiso/actions/runs/53317332797)
 
 The separate native field received a helper-posted `b`, changed from `a` to `ab` and recorded zero blur events. A fresh CLI viewer reattached to the same tab. The load marker and two-line draft ending in `你!` survived, with one document request and two capture starts and stops. The Linux regression and required static checks passed. The phone viewport and IME were emulated. Physical keyboards and IME candidate selection remain unqualified. [Inspected artifact](https://github.com/kenotron-ms/chiso/actions/runs/53317332797/artifacts/18474731356)
+
+### Resizing the retained Mac tab
+
+A capable Mac tab now uses the controlling viewer’s content size. The native adapter checks the viewer, capture lease and control generation before changing the WKWebView frame. Each snapshot carries its view dimensions in points. The viewer waits for matching geometry before sending pointer input. A container fits the same view inside the native pane when the Mac user selects it.
+
+Intel Mac candidate `e7920dd3` delivered trusted clicks to TL, TR, BL and BR at all three measured sizes. Source CSS and decoded pixel dimensions matched in this run. [Native qualification](https://github.com/kenotron-ms/chiso/actions/runs/53320542846)
+
+| Controller | Source and frame | TL | TR | BL | BR |
+| --- | --- | --- | --- | --- | --- |
+| Desktop | 501 × 779 | 1, 1 | 498, 1 | 1, 777 | 498, 777 |
+| Resized desktop | 401 × 649 | 1, 2 | 398, 2 | 1, 647 | 398, 647 |
+| Phone-width | 390 × 735 | 2, 2 | 388, 2 | 2, 733 | 388, 733 |
+
+The passive desktop fitted the phone frame at 400.5 × 754.79 in a 400.5 × 794 pane. Its stale 601 × 441 resize left the phone layout intact. The focused native field received the helper-posted `b` with zero blur events. Snapshot requests held at 118 over 1.8 seconds after disconnect. A fresh CLI viewer recovered the same tab, marker and two-line draft ending in `你!` after one document request. During the later local selection and takeover sequence, WebKit also reported an intermediate 390 × 734 layout. The twelve corner measurements cover the three tabled sizes. Phone dimensions were emulated. [Inspected artifact](https://github.com/kenotron-ms/chiso/actions/runs/53320542846/artifacts/18475956238)
+
+The Linux regression decoded 1024 × 1024 at 512 × 512 CSS and DPR 2, delivered twelve edits once each, hit all four resized corners and preserved the draft across reconnect. Go build, Go vet and frontend check:fast passed. Remote host discovery remains open.
