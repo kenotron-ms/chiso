@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { withSharedContext } from '../../web/scripts/browser/client.mjs';
 import { decodeBand } from './sustained-page.mjs';
@@ -109,16 +109,64 @@ export async function observeSustained({desktop, report, openPane, native, nativ
     await helper('type','b');
     report.composerDuringCapture=JSON.parse((await helper('state')).stdout);
   }
-  startMotion();
-  report.source=await until(getJournal,'warmed 30-second source journal',55000);
-  await delay(750);
+  const pauseJPEG=windowOutput && process.env.REPLAY_PAUSE_JPEG==='true';
+  const pauseFile=path.join(out,'pause-jpeg');
+  const log=()=>readFile(path.join(out,'dev-local.log'),'utf8');
+  try {
+    if (pauseJPEG) {
+      await writeFile(pauseFile,report.target,{flag:'wx'});
+      const prefix='replay JPEG paused '+report.target+' completed=';
+      const completed=await until(async()=>{
+        const ack=(await log()).split(prefix)[1];
+        return ack && Number.parseInt(ack,10);
+      },'JPEG producer pause acknowledgement');
+      report.pause={completed,counts:[]};
+      assert.equal(await requests(),completed,'every requested JPEG completed before pause');
+      // Control state uses a separate path from frame credit.
+      await view.getByRole('button',{name:'Release',exact:true}).click();
+      await view.getByRole('button',{name:'Take control',exact:true}).click();
+      await view.getByRole('button',{name:'Release',exact:true}).waitFor();
+      report.pause.controlRoundTrip=true;
+    }
+    const checkCount=async()=>{
+      const n=await requests();
+      report.pause.counts.push({t:Date.now(),n});
+      assert.equal(n,report.pause.completed,'JPEG requested while paused');
+    };
+    if (pauseJPEG) await checkCount();
+    startMotion();
+    if (pauseJPEG) {
+      const deadline=Date.now()+55000;
+      while (!(report.source=getJournal())) {
+        if (Date.now()>=deadline) throw Error('Timed out waiting for source journal');
+        await delay(1000);
+        await checkCount();
+      }
+    } else {
+      report.source=await until(getJournal,'warmed 30-second source journal',55000);
+    }
+    await delay(750);
+    if (pauseJPEG) await checkCount();
+  } finally {
+    if (pauseJPEG) await rm(pauseFile,{force:true});
+  }
+  if (pauseJPEG) {
+    const lastID=report.source.rows.at(-1).id;
+    report.resumed=await until(async()=>{
+      const id=await canvas.evaluate(c=>window.readMotionBand(c));
+      if (id===null || id<lastID) return false;
+      return {id,lastJournalID:lastID,t:Date.now(),requests:await requests(),
+        target:await view.getByRole('combobox').inputValue()};
+    },'current JPEG after polling resumed');
+    assert.equal(report.resumed.target,report.target);
+    assert.ok(report.resumed.requests>report.pause.completed);
+  }
   report.draws=await desktop.evaluate(()=>window.finishDraws());
   report.presented=null;
   report.closedAfter=await nativeProbe({action:'tabs'});
   assert.equal(report.closedAfter.visible,false);
   if(windowOutput) report.composerAfterMotion=JSON.parse((await helper('state')).stdout);
   await desktop.close();
-  const log=()=>readFile(path.join(out,'dev-local.log'),'utf8');
   const stops=async()=>(await log()).split('chat browser capture stopped: '+report.target).length-1;
   await until(async()=>await stops()===1,'last viewer stop');
   await delay(500);
