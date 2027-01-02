@@ -22,6 +22,7 @@ import (
 )
 
 const chromiumHostID = "local-chromium"
+const browserListingRoute = "GET /api/sdk-chats/{id}/browser"
 
 type browserCommand struct {
 	Action     string `json:"action"`
@@ -72,8 +73,15 @@ func (s *Server) browserForRequest(r *http.Request) (*chatBrowser, string, int) 
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	id := r.PathValue("id")
-	if !humanBrowserRequest(r) || r.Header.Get("X-Chiso-Origin") != "" {
-		if !s.agentChatRequest(r) || r.Header.Get("X-Chiso-Remote-Chat") != "" {
+	if r.Header.Get("X-Chiso-Remote-Chat") != "" {
+		// The authenticated human SSH bridge may discover this chat's tabs.
+		// Commands and viewer connections require their own admission.
+		if r.Pattern != browserListingRoute || r.Method != http.MethodGet || r.Header.Get("Upgrade") != "" ||
+			r.Header.Get("X-Chiso-Origin") != "" || !s.remoteChatBridgeRequest(r) {
+			return nil, "", http.StatusForbidden
+		}
+	} else if !humanBrowserRequest(r) || r.Header.Get("X-Chiso-Origin") != "" {
+		if !s.agentChatRequest(r) {
 			return nil, "", http.StatusForbidden
 		}
 		origin := h.originTokenChats[r.Header.Get("X-Chiso-Origin")]

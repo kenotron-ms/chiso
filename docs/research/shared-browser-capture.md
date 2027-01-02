@@ -249,3 +249,9 @@ At `eebb34a4`, the home browser connected to a disposable Debian SSH peer runnin
 Requesting that chat's browser listing through the same route returned **403 Chat unavailable**. The peer's `chat-connect` helper authenticates forwarded requests with a local bearer. The browser handler admits same-origin human requests or chat-scoped local automation, and rejects this authenticated bridge request. Discovery stopped before the home viewer could obtain a tab ID or request a frame.
 
 After the home browser disconnected the machine, listing returned **409 remote host is not connected**. A fresh Playwright CLI viewer confirmed the same response. Peer MCP still listed the original tab ID. The next change to qualify is read-only discovery through the authenticated SSH chat bridge, preserving machine, chat, browser host and tab identity. Streaming over that route remains unmeasured.
+
+The peer now admits the authenticated human chat bridge to the tab-list GET. The selected SSH machine identifies the peer, and the peer resolves the owning chat and returns its existing browser host and tab IDs. This reuses the browser that holds the live document.
+
+On a fresh dev-local at port 8341 and a disposable Debian peer, stdio MCP created one Chromium tab. The home browser's routed GET returned **200** and matched the complete MCP listing, including `local-chromium`, the chat and tab IDs, and `canCreate: true`. A second peer chat returned an empty list. The scoped home agent's GET and the human browser's command POST returned **403**. The viewer WebSocket failed to open. After disconnect, a separate Playwright CLI lease confirmed **409** while peer MCP still listed the original tab. The document loaded once.
+
+The fixture used pinned-host-key SSH, loopback dev authentication and an inert inference adapter. Go build, Go vet and frontend check:fast passed. A remote viewer relay and remote toolbar creation remain open.
