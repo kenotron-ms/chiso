@@ -169,6 +169,10 @@ func (h *sdkChatHost) chatOriginToken(id string) string {
 }
 
 func (h *sdkChatHost) forgetChatOriginLocked(id string) {
+	if browser := h.browsers[id]; browser != nil {
+		browser.retire()
+		delete(h.browsers, id)
+	}
 	if token := h.originTokens[id]; token != "" {
 		delete(h.originTokenChats, token)
 		delete(h.originTokens, id)

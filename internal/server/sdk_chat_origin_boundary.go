@@ -40,7 +40,7 @@ func (s *Server) sdkChatOriginBoundary(next http.Handler) http.Handler {
 			targetID := strings.SplitN(path, "/", 2)[0]
 			if targetID == "self" {
 				targetID = senderID
-				if strings.HasSuffix(r.URL.Path, "/rename") {
+				if strings.HasSuffix(r.URL.Path, "/rename") || strings.HasSuffix(r.URL.Path, "/browser") {
 					r.SetPathValue("id", senderID)
 				}
 			}

@@ -145,7 +145,7 @@ func agentChatPathAllowed(method, path string) bool {
 	}
 	if len(parts) == 2 {
 		switch parts[1] {
-		case "subscriptions", "inbox-attention":
+		case "browser", "subscriptions", "inbox-attention":
 			return method == http.MethodGet || method == http.MethodPost
 		case "inbox":
 			return method == http.MethodGet

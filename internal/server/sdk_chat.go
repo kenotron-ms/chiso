@@ -217,6 +217,7 @@ func (s *Server) resolveSDKAttachments(ids []string) ([]sdkInputAttachment, erro
 }
 
 type sdkChatHost struct {
+	browsers          map[string]*chatBrowser
 	crush             *crushchat.Host
 	reads             sdkReadCache
 	memoryJobChats    sync.Map // job chat ID to registered Job provenance
@@ -1351,6 +1352,10 @@ func (h *sdkChatHost) close() {
 	}
 	h.mu.Lock()
 	h.recoveryClosing = true
+	for _, browser := range h.browsers {
+		browser.retire()
+	}
+	h.browsers = nil
 	h.mu.Unlock()
 	h.goalDispatch.mu.Lock()
 	h.goalDispatch.closed = true
