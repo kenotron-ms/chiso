@@ -200,7 +200,11 @@ func (b *chatBrowser) run(ctx context.Context, chat string, cmd browserCommand) 
 	defer cancel()
 	c := chromedp.FromContext(b.root)
 	if cmd.Action == "new_tab" {
-		result, err := cdp.Call(call, c.Browser, target.CreateTarget, target.CreateTargetParams{URL: cmd.URL, Background: &cmd.Background})
+		// Each chat tab is the selected page of its own headless window. A
+		// viewer can stream it without hiding a sibling tab's compositor.
+		result, err := cdp.Call(call, c.Browser, target.CreateTarget, target.CreateTargetParams{
+			URL: cmd.URL, NewWindow: new(true), Background: &cmd.Background,
+		})
 		if err != nil {
 			b.releaseIfEmpty()
 			return "Tab creation unconfirmed", 502

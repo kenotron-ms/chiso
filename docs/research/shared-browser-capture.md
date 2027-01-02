@@ -147,3 +147,19 @@ On Intel macOS 26.7.3, a fresh chat owned one background WKWebView. Its page enc
 A build-only probe delivered one AppKit mouse down/up pair directly to the retained WKWebView. The page received trusted mousedown, mouseup and click events at (332, 248) on the labeled button, with one click. The native active ID stayed empty and visibility stayed false. Desktop and phone-width viewers still showed explicit background-color changes. After both viewers left, the snapshot count held at 31 for 1.8 seconds. A fresh CLI lease recovered the same tab, load marker and unsaved draft after one document request. The probe used no-auth dev-local, a fixture inference adapter and emulated phone dimensions. [Downloaded run artifact](https://github.com/kenotron-ms/chiso/actions/runs/53289296197/artifacts/18462741765)
 
 The next Mac experiment should test whether keeping the unselected view attached and drawable behind the foreground surface allows its animation to advance without changing foreground selection or input. End-to-end pointer control from the chat viewer still needs controller arbitration and verification.
+
+## Background-created Chromium tabs at DPR 2
+
+Each managed tab opens in its own headless Chromium window within the chat's existing browser process and profile. This lets two documents paint concurrently while each Chiso viewer keeps its own selection. The source window lives with the document. The screencast runs only while subscribed.
+
+Fresh Linux dev-local fixtures ran the same twelve single-character edits through the chat utility at 512 × 512 CSS pixels, with source and viewer DPR 2 and 1024 × 1024 decoded frames. Each edit arrived exactly once. Timings include input dispatch and sampling the viewer canvas. The first two edits warmed up the path.
+
+| Chrome 152 fixture | Median of last ten (range), ms | Source animation callbacks | Viewer color samples |
+| --- | ---: | ---: | ---: |
+| Shared source window, f412d00e | 261.1 (27.1–292.1) | 40 | 32 |
+| Separate source window | 43.4 (27.0–44.3) | 181 | 165 |
+| Separate windows, second tab also viewed | 42.3 (23.6–44.8) | 181 | 165 |
+
+The source animated for three seconds. The viewer counted the initial color and each subsequent change over 3.4 seconds. The two-tab trace recorded 204 screencast frames across the run and zero screenshot requests. Creating the second background tab preserved the first viewer's selected tab and chat. Opening Browser showed the static source pixel before takeover at 90.8, 92.3 and 39.6 ms respectively.
+
+At 440 × 536 CSS pixels, trusted clicks reached (1, 1), (438, 1), (1, 534) and (438, 534) on their labeled targets. Reattachment retained the tab ID, load marker and twelve-character draft after one document request. The measured tab recorded three capture starts and stops including a separate CLI viewer. These fixtures used an inert inference adapter and emulated DPR. Native Mac motion and viewer input remain separate qualification work.
