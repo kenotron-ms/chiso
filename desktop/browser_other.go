@@ -2,16 +2,21 @@
 
 package main
 
-import "errors"
+import (
+	"errors"
+	"github.com/kenotron-ms/chiso/internal/browserhost"
+)
 
 type browserRect struct{ X, Y, Width, Height float64 }
-type browserTab struct{}
+type browserTab struct{ streamForeign bool }
 type browserTabState struct {
-	ID           string `json:"id"`
-	URL          string `json:"url"`
-	Title        string `json:"title"`
-	CanGoBack    bool   `json:"canGoBack"`
-	CanGoForward bool   `json:"canGoForward"`
+	ID           string             `json:"id"`
+	URL          string             `json:"url"`
+	Title        string             `json:"title"`
+	CanGoBack    bool               `json:"canGoBack"`
+	CanGoForward bool               `json:"canGoForward"`
+	Stream       *browserhost.State `json:"stream,omitempty"`
+	NativeDirect bool               `json:"nativeDirect"`
 }
 
 func (c *Companion) browserOpen(string, string, bool) error {

@@ -1,1 +1,5 @@
 *.pdf binary
+
+# Preserve upstream keyboard and license text verbatim.
+web/src/lib/browser/guacamole-keyboard.js -whitespace
+web/public/licenses/browser-mpl-2.0.txt -whitespace

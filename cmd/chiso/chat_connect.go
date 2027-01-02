@@ -73,7 +73,13 @@ func runChatConnect() error {
 			r.Header.Set("Authorization", "Bearer "+token)
 		}
 	}
-	bridge := &stdioChatConn{reader: os.Stdin, writer: os.Stdout, done: make(chan struct{})}
+	// HTTP hijacking interrupts an in-flight read before handing the connection
+	// to WebSocket code. A raw stdin pipe cannot honor net.Conn deadlines;
+	// net.Pipe provides those semantics while preserving the byte stream.
+	serverSide, streamSide := net.Pipe()
+	bridge := &stdioChatConn{Conn: serverSide, done: make(chan struct{})}
+	go func() { _, _ = io.Copy(streamSide, os.Stdin); _ = streamSide.Close() }()
+	go func() { _, _ = io.Copy(os.Stdout, streamSide); _ = streamSide.Close() }()
 	listener := &singleChatListener{conn: bridge}
 	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := identity.NormalizeHeaders(r.Header); err != nil {
@@ -100,28 +106,15 @@ func runChatConnect() error {
 type chatBridgeReadStartKey struct{}
 
 type stdioChatConn struct {
-	reader *os.File
-	writer *os.File
-	done   chan struct{}
-	once   sync.Once
+	net.Conn
+	done chan struct{}
+	once sync.Once
 }
 
-func (c *stdioChatConn) Read(p []byte) (int, error)  { return c.reader.Read(p) }
-func (c *stdioChatConn) Write(p []byte) (int, error) { return c.writer.Write(p) }
 func (c *stdioChatConn) Close() error {
-	c.once.Do(func() { close(c.done); _ = c.reader.Close(); _ = c.writer.Close() })
+	c.once.Do(func() { close(c.done); _ = c.Conn.Close() })
 	return nil
 }
-func (c *stdioChatConn) LocalAddr() net.Addr              { return chatAddr("stdio") }
-func (c *stdioChatConn) RemoteAddr() net.Addr             { return chatAddr("ssh") }
-func (c *stdioChatConn) SetDeadline(time.Time) error      { return nil }
-func (c *stdioChatConn) SetReadDeadline(time.Time) error  { return nil }
-func (c *stdioChatConn) SetWriteDeadline(time.Time) error { return nil }
-
-type chatAddr string
-
-func (a chatAddr) Network() string { return "stdio" }
-func (a chatAddr) String() string  { return string(a) }
 
 type singleChatListener struct {
 	conn *stdioChatConn
@@ -138,6 +131,6 @@ func (l *singleChatListener) Accept() (net.Conn, error) {
 	return nil, net.ErrClosed
 }
 func (l *singleChatListener) Close() error   { return l.conn.Close() }
-func (l *singleChatListener) Addr() net.Addr { return chatAddr("stdio") }
+func (l *singleChatListener) Addr() net.Addr { return l.conn.LocalAddr() }
 
 var _ io.ReadWriteCloser = (*stdioChatConn)(nil)

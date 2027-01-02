@@ -68,6 +68,9 @@ func main() {
 			os.Exit(1)
 		}
 	case "app-serve":
+		if runtime.GOOS == "darwin" {
+			_ = os.Setenv("CHISO_NATIVE_BROWSER", "1")
+		}
 		// Older background-service plists lack explicit Crush paths. Resolve
 		// them before any native backend starts, retaining existing app state.
 		if runtime.GOOS == "darwin" {

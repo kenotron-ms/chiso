@@ -21,6 +21,7 @@ import (
 
 	"github.com/kenotron-ms/chiso/internal/ai"
 	"github.com/kenotron-ms/chiso/internal/authserver"
+	"github.com/kenotron-ms/chiso/internal/browserhost"
 	"github.com/kenotron-ms/chiso/internal/chatattachments"
 	chisocfg "github.com/kenotron-ms/chiso/internal/config"
 	"github.com/kenotron-ms/chiso/internal/identity"
@@ -102,6 +103,10 @@ type Config struct {
 
 // Server is the HTTP server for chiso.
 type Server struct {
+	browserTabs     *browserhost.Manager
+	browserChrome   *browserhost.ChromeFactory
+	browserSocket   string
+	browserHostname string
 	providerAuth    *providerAuthController
 	termux          *nativeTermux
 	phoneJobs       *nativePhoneJobs
@@ -211,6 +216,7 @@ func New(cfg Config) *Server {
 		releaseBuild:   cfg.ReleaseBuild,
 	}
 	s.sdkChats = newSDKChatHost()
+	s.initBrowserHost()
 	s.workInbox = loadWorkInbox(s.sdkChats.dir)
 	s.workWake = make(chan struct{}, 1)
 	// saveWorkLocked invokes this callback while holding the chat host mutex.
@@ -452,6 +458,8 @@ func New(cfg Config) *Server {
 	s.mux.Handle("POST /api/remotes/{id}/provision", protect(http.HandlerFunc(s.handleRemotesProvision)))
 
 	s.mux.Handle("/api/remote-chat/{id}/", protect(http.HandlerFunc(s.handleRemoteChatProxy)))
+	s.mux.Handle("/api/sdk-browser", protect(http.HandlerFunc(s.handleBrowserTabs)))
+	s.mux.Handle("/api/sdk-browser/", protect(http.HandlerFunc(s.handleBrowserTabs)))
 	s.mux.Handle("GET /api/sdk-chat-purges", protect(http.HandlerFunc(s.handleSDKChatPurge)))
 	s.mux.Handle("POST /api/sdk-chat-purges", protect(http.HandlerFunc(s.handleSDKChatPurge)))
 	s.mux.Handle("GET /api/sdk-chat-purges/{batch}", protect(http.HandlerFunc(s.handleSDKChatPurge)))
@@ -735,6 +743,8 @@ func (s *Server) Handler() http.Handler {
 // It performs a graceful shutdown with a 5-second timeout and returns nil
 // when the server closes normally.
 func (s *Server) ListenAndServe(ctx context.Context) error {
+	defer s.browserChrome.Close()
+	defer s.browserTabs.Close()
 	defer s.providerAuth.close()
 	defer s.cancelResolveSignin()
 	srv := &http.Server{

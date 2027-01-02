@@ -1,0 +1,1 @@
+export function attachInput(options:{video:HTMLCanvasElement;send:(type:string,params:Record<string,unknown>)=>Promise<{confirmed:boolean}>;getViewport:()=>{width:number;height:number};canControl:()=>boolean;hostOS:string}):{element:HTMLTextAreaElement;release:()=>void;dispose:()=>void;pointer:()=>{x:number;y:number;inside?:boolean};stats:()=>unknown};

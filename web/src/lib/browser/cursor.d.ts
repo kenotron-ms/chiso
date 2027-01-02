@@ -1,0 +1,1 @@
+export function attachCursor(options:{video:HTMLCanvasElement;input:HTMLTextAreaElement;getState:()=>{owner:string;clientID:string};getPointer:()=>{x:number;y:number};getURL:()=>string}):{state:()=>{shape:string}|null;dispose:()=>void;draw:()=>void};

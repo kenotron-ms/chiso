@@ -43,12 +43,16 @@ func main() {
 		},
 	})
 	companion.app = app
-	if err := companion.initMacUpdater(); err != nil {
+	if desktopEnv("CHISO_DEV_INSTANCE") == "1" {
+		// The supported native dev target never updates or adopts an installed app.
+	} else if err := companion.initMacUpdater(); err != nil {
 		log.Printf("Mac updater unavailable: %v", err)
 	} else {
 		companion.macUpdaterReady.Store(true)
 	}
-	go companion.runMacAutomaticUpdates()
+	if desktopEnv("CHISO_DEV_INSTANCE") != "1" {
+		go companion.runMacAutomaticUpdates()
+	}
 	app.OnShutdown(companion.close)
 	menu := app.NewMenu()
 	if runtime.GOOS == "darwin" {

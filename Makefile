@@ -66,8 +66,24 @@ case "$$XDG_RUNTIME_DIR" in \
     echo "refusing: dev isolation resolved to $$XDG_RUNTIME_DIR, which looks like production state"; \
     exit 1;; \
 esac; \
+if [ "$${CHISO_NATIVE_DEV:-}" = 1 ]; then CHISO_BROWSER_CONTROL_SOCKET="$$XDG_CONFIG_HOME/chiso-desktop/browser-control.sock"; export CHISO_BROWSER_CONTROL_SOCKET; fi; \
 mkdir -p "$$XDG_RUNTIME_DIR" "$$XDG_DATA_HOME" "$$XDG_CONFIG_HOME" "$$XDG_CACHE_HOME";
 endef
+
+# Native Wails UI against the same supported dev-local runtime. Run dev-local
+# with CHISO_NATIVE_DEV=1 first; neither process uses an installed app or service.
+.PHONY: dev-native
+dev-native:
+	@test "$$(uname -s)" = Darwin || { echo 'Native browser development requires a Mac.'; exit 1; }
+	@$(call DEV_ISOLATE,$(DEV_LOCAL_NAME)) \
+	app="$$XDG_RUNTIME_DIR/ChisoDev.app"; \
+	mkdir -p "$$app/Contents/MacOS" "$$app/Contents/Resources"; \
+	cp desktop/build/Info.plist "$$app/Contents/Info.plist"; \
+	/usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier com.chiso.browser-dev' "$$app/Contents/Info.plist"; \
+	cp desktop/build/Chiso.icns "$$app/Contents/Resources/Chiso.icns"; \
+	(cd desktop && go build -tags production -o "$$app/Contents/MacOS/chiso" .) || exit 1; \
+	export CHISO_NATIVE_DEV_URL=http://127.0.0.1:8313; \
+	exec "$$app/Contents/MacOS/chiso"
 
 # Build the frontend and copy dist into the Go embed directory, then build Go binary.
 sdk-chat-deps: native-crush-source

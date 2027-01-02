@@ -30,6 +30,7 @@
     "@hyperplexed/bubbles": "0.8.1",
     "@mantine/core": "^8.3.18",
     "@mantine/hooks": "^8.3.18",
+    "@novnc/novnc": "1.7.0",
     "@oddbird/popover-polyfill": "^0.7.3",
     "@xterm/addon-clipboard": "^0.2.0",
     "@xterm/addon-fit": "^0.11.0",
