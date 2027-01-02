@@ -1,20 +1,45 @@
-"""Add one view-scoped IPC probe to the disposable Mac build only."""
+"""Instrument only the disposable Mac app and its dev-local capture loop."""
 import json
 import os
 from pathlib import Path
 
 assert os.environ["GITHUB_ACTIONS"] == "true"
 desktop = Path(__file__).resolve().parents[1]
-original = desktop / "browser_control.go"
-switch = '\tcase "select_tab":'
-content = original.read_text()
-assert content.count(switch) == 1
-instrumented = Path(os.environ["RUNNER_TEMP"]) / "browser_control.go"
-instrumented.write_text(content.replace(switch,
-    '\tcase "replay_mouse_pair":\n\t\treturn c.replayMousePair(command)\n' + switch))
-probe = instrumented.with_name("replay_mouse_darwin.go")
-probe.write_bytes((desktop / "replay/mouse-pair.go.in").read_bytes())
-print(json.dumps({"Replace": {
-    str(original): str(instrumented),
-    str(desktop / "replay_mouse_darwin.go"): str(probe),
-}}))
+temp = Path(os.environ["RUNNER_TEMP"])
+replacements = {}
+
+
+def insert(original, anchor, extra):
+    content = original.read_text()
+    assert content.count(anchor) == 1
+    instrumented = temp / original.name
+    instrumented.write_text(content.replace(anchor, extra + anchor))
+    replacements[str(original)] = str(instrumented)
+
+
+insert(desktop / "browser_control.go", '\tcase "select_tab":', '''
+    case "replay_present", "replay_hide":
+        return c.replayPresentation(command)
+    case "replay_mouse_pair":
+        return c.replayMousePair(command)
+''')
+for name in ["presentation", "mouse-pair"]:
+    probe = temp / ("replay_" + name.replace("-", "_") + "_darwin.go")
+    probe.write_bytes((desktop / ("replay/" + name + ".go.in")).read_bytes())
+    replacements[str(desktop / probe.name)] = str(probe)
+
+insert(desktop.parent / "internal/server/chat_browser_mac.go", '\tfor ctx.Err() == nil {', '''
+    var presentation struct { Presented bool }
+    if err := macBrowserAction(ctx, client, chat, "replay_present", id, &presentation); err != nil || !presentation.Presented {
+        log.Printf("replay presentation failed: %v", err)
+        return
+    }
+    defer func() {
+        cleanup, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+        defer cancel()
+        if err := macBrowserAction(cleanup, client, chat, "replay_hide", id, &presentation); err != nil {
+            log.Printf("replay hide failed: %v", err)
+        }
+    }()
+''')
+print(json.dumps({"Replace": replacements}))

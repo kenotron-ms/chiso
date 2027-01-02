@@ -12,7 +12,7 @@ import time
 from http.server import BaseHTTPRequestHandler
 
 
-def observe(socket_path, captures):
+def observe(socket_path, captures, focus_helper):
     assert os.uname().sysname == "Darwin" and os.environ.get("GITHUB_ACTIONS") == "true"
     run = f"mv-{os.environ['GITHUB_RUN_ID']}-{os.environ['GITHUB_RUN_ATTEMPT']}"
     runtime = Path("/tmp") / ("chiso-" + run)
@@ -54,7 +54,8 @@ def observe(socket_path, captures):
     with Server(str(relay_path), Relay) as relay:
         os.chmod(relay_path, 0o600)
         threading.Thread(target=relay.serve_forever, daemon=True).start()
-        env = {**os.environ, "TMPDIR": "/tmp", "REPLAY_NAME": run, "REPLAY_OUTPUT": str(captures),
+        env = {**os.environ, "TMPDIR": "/tmp", "REPLAY_NAME": run, "REPLAY_FOCUS_HELPER": str(focus_helper),
+               "GOFLAGS": "-overlay=" + os.path.join(os.environ["RUNNER_TEMP"], "replay-overlay.json"), "REPLAY_OUTPUT": str(captures),
                "CHISO_BROWSER_CONTROL_SOCKET": str(relay_path),
                "GOCACHE": subprocess.check_output(["go","env","GOCACHE"],text=True).strip(),
                "CHISO_SDK_CHAT_SIDECAR": str(Path("desktop/replay/inference.mjs").resolve()),

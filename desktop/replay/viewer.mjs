@@ -22,6 +22,15 @@ const server = JSON.parse(await readFile(path.join(runtime,files.find(p => p.end
 assert.ok([base,'http://localhost:8341'].includes(server.url));
 let loads = 0;
 const source = createServer((req,res) => {
+  if (req.url === '/foreground') {
+    res.writeHead(200,{'content-type':'text/html','cache-control':'no-store'});
+    return res.end(`<!doctype html><title>Foreground typing</title>
+      <input id="local" aria-label="Local draft" style="background:#f9d735;width:200px;height:32px">
+      <script>window.events=[];
+      for (const type of ['focus','blur','keydown','input','keyup']) {
+        local.addEventListener(type,e=>events.push({type,key:e.key,trusted:e.isTrusted}));
+      }</script>`);
+  }
   if (req.url !== '/document') return res.writeHead(404).end();
   loads++;
   res.writeHead(200,{'content-type':'text/html','cache-control':'no-store'});
@@ -95,29 +104,50 @@ async function nativeProbe(command) {
     req.end(JSON.stringify(command));
   });
 }
-async function observeMotionAndClick(page) {
-  const evaluate=async script=>(await mcp('evaluate',{id:report.target,script})).value;
-  const selection=async()=>{
-    const {active,visible}=await nativeProbe({action:'tabs'});
-    return {active,visible};
-  };
-  report.selectionBefore=await selection();
-  assert.notEqual(report.selectionBefore.active,report.target);
+const native = promisify(execFile);
+async function foregroundState() {
+  const {active,visible} = await nativeProbe({action:'tabs'});
+  const state = await nativeProbe({action:'evaluate',id:report.foreground,script:`
+    return {field:document.activeElement?.id, focused:document.hasFocus(),
+            value:document.querySelector('#local')?.value, events:window.events};
+  `});
+  return {active,visible,...state.value};
+}
+async function prepareForeground() {
+  const opened = await nativeProbe({action:'new_tab',url:new URL('/foreground',sourceURL).href});
+  report.foreground=opened.id;
+  for(let i=0;i<100;i++) {
+    const state=await foregroundState();
+    if(state.active===opened.id && state.visible && state.value==='') break;
+    await delay(150);
+  }
+  // Locate the fixture's yellow input in the actual Mac window and click it.
+  const screenshot=path.join(out,'native-before.png');
+  await native('screencapture',['-x',screenshot]);
+  await native(process.env.REPLAY_FOCUS_HELPER,['browser',screenshot]);
+  await native(process.env.REPLAY_FOCUS_HELPER,['type','a']);
+  for(let i=0;i<40;i++) {
+    report.focusBefore=await foregroundState();
+    if(report.focusBefore.value==='a') break;
+    await delay(100);
+  }
+  assert.equal(report.focusBefore.active,opened.id);
+  assert.equal(report.focusBefore.field,'local');
+  assert.equal(report.focusBefore.focused,true);
+  assert.equal(report.focusBefore.value,'a');
+}
+async function observeMotion(page) {
   const sample=await measurePaints(page.locator('chiso-browser-view canvas'));
-  const source=await evaluate(`
-    const rect=document.querySelector('#mark').getBoundingClientRect();
+  const {value:source}=await mcp('evaluate',{id:report.target,script:`
     return {visibility:document.visibilityState,count:motion.count,
       callbacks:motion.callbacks.filter(t=>t>=${sample.start} && t<${sample.end}),
-      point:{x:Math.round(rect.x+rect.width/2),y:Math.round(rect.y+rect.height/2)},
-      width:innerWidth,height:innerHeight,events:motion.events};
-  `);
+      width:innerWidth,height:innerHeight};
+  `});
   report.motion={...sample,source};
-  assert.equal(source.events.length,0);
-  report.adapter=await nativeProbe({action:'replay_mouse_pair',sessionId:report.chat,id:report.target,...source.point});
-  // Observe the one dispatched pair. A missing event is a valid probe outcome.
-  await delay(500);
-  report.events=await evaluate('return motion.events');
-  report.selectionAfter=await selection();
+  report.focusDuring=await foregroundState();
+  await native(process.env.REPLAY_FOCUS_HELPER,['type','b']);
+  await delay(300);
+  report.focusAfterKey=await foregroundState();
 }
 const draft='Shared unsaved Mac draft';
 const state=async()=>(await mcp('evaluate',{id:report.target,script:
@@ -144,9 +174,10 @@ try {
     await mcp('type',{id:report.target,selector:'#draft',text:draft});
     report.before=await state();
     assert.ok(report.before.marker);assert.equal(report.before.draft,draft);
+    await prepareForeground();
     await openPane(desktop,1360,860);
     await sample(desktop,'desktop red',[190,48,72]);
-    await observeMotionAndClick(desktop);
+    await observeMotion(desktop);
     await withSharedContext({owner:run+'-phone'}, async({context:phoneContext})=>{
       const phone=await phoneContext.newPage();
       await openPane(phone,390,844);
@@ -170,6 +201,7 @@ try {
   report.idleStart=await requests();
   await delay(1800);
   report.idleEnd=await requests();
+  report.idleVisibility=(await mcp('evaluate',{id:report.target,script:'return document.visibilityState'})).value;
   assert.ok(report.idleStart>0);assert.equal(report.idleStart,report.idleEnd);
 
   // A fresh lease reopens the real utility via the version-matched CLI.
@@ -181,12 +213,23 @@ try {
   report.reattached=await mcp('tabs');
   assert.equal(report.reattached.tabs[0].id,report.target);
   assert.equal(report.reattached.visible,false);
+  report.focusAfterReattach=await foregroundState();
   report.eventsAfterReattach=(await mcp('evaluate',{id:report.target,script:'return motion.events'})).value;
   assert.equal(loads,1);
   const log=await readFile(path.join(out,'dev-local.log'),'utf8');
   report.starts=log.split('chat browser capture started: '+report.target).length-1;
   report.stops=log.split('chat browser capture stopped: '+report.target).length-1;
   assert.deepEqual([report.starts,report.stops],[2,2]);
+  for(const state of [report.focusDuring,report.focusAfterKey,report.focusAfterReattach]) {
+    assert.equal(state.active,report.foreground);
+    assert.ok(state.visible && state.focused);
+    assert.equal(state.field,'local');
+    assert.equal(state.events.filter(e=>e.type==='blur').length,0);
+  }
+  assert.equal(report.focusAfterKey.value,'ab');
+  assert.ok(report.focusAfterKey.events.some(e=>e.type==='keydown' && e.trusted && e.key==='b'));
+  assert.equal(report.focusAfterReattach.value,'ab');
+  assert.equal(report.idleVisibility,'hidden');
   report.passed=true;
 } catch(error) {
   report.error=String(error);

@@ -654,7 +654,7 @@ try:
     if os.environ.get("CHISO_VERIFY_SHARED_VIEW") == "1":
         from replay.viewer import observe
         select_chat("Foreground draft check")
-        observe(socket_path, captures)
+        observe(socket_path, captures, helper)
         raise SystemExit(0)
 
     if os.environ.get("CHISO_VERIFY_CAPTURE_ONLY") == "1":
