@@ -18,6 +18,7 @@ permissions:
 
 jobs:
   capture:
+    if: ${{ !contains(github.event.head_commit.message, '[display-observer]') }}
     runs-on: macos-26-intel
     timeout-minutes: 35
     steps:
@@ -68,4 +69,45 @@ jobs:
         with:
           name: wkwebview-${{ github.sha }}
           path: ${{ runner.temp }}/chiso-browser-captures/
+          retention-days: 7
+
+  display-observer:
+    if: contains(github.event.head_commit.message, '[display-observer]')
+    runs-on: macos-26-intel
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare direct motion and display fixtures
+        run: |
+          output="$RUNNER_TEMP/display-observation"
+          mkdir -p "$output"
+          echo "$GITHUB_SHA" > "$output/sha"
+          sw_vers > "$output/os.txt"
+          sysctl machdep.cpu.brand_string hw.model > "$output/hardware.txt"
+          system_profiler SPDisplaysDataType -json > "$output/system-displays.json"
+          node --input-type=module -e "import {movingPage} from './desktop/replay/sustained-page.mjs'; process.stdout.write(movingPage('direct', true))" > "$output/direct.html"
+          xcrun clang -fobjc-arc -framework AppKit -framework CoreGraphics -framework CoreVideo desktop/replay/display-probe.m -o "$RUNNER_TEMP/display-probe"
+          "$RUNNER_TEMP/display-probe" "$output" --modes
+          cp desktop/replay/direct-motion.swift "$RUNNER_TEMP/main.swift"
+          xcrun swiftc -swift-version 5 -target x86_64-apple-macos15.0 -D DISPLAY_OBSERVER "$RUNNER_TEMP/main.swift" desktop/replay/display-observer.swift -o "$RUNNER_TEMP/direct-motion"
+      - name: Observe direct source on the selected display
+        run: |
+          "$RUNNER_TEMP/display-probe" "$RUNNER_TEMP/display-observation" "$RUNNER_TEMP/direct-motion"
+      - name: Verify display restoration
+        if: always()
+        run: |
+          output="$RUNNER_TEMP/display-observation"
+          for attempt in {1..8}; do
+            "$RUNNER_TEMP/display-probe" "$output" --inventory
+            if python3 -c 'import json,sys; d=sys.argv[1]; sys.exit(json.load(open(d+"/before.json")) != json.load(open(d+"/after.json")))' "$output"; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: display-observer-${{ github.sha }}
+          path: ${{ runner.temp }}/display-observation/
           retention-days: 7

@@ -16,12 +16,33 @@ final class Probe: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         do {
             try save("source.json", message.body)
+            #if DISPLAY_OBSERVER
+            observer.finish()
+            #endif
             NSApp.terminate(nil)
         } catch { fatalError(error.localizedDescription) }
     }
 
     func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            #if DISPLAY_OBSERVER
+            Task { @MainActor in
+                do {
+                    try await observer.start(window: window, screen: screen, id: target)
+                    // Independent source reads bracket a presample of moving display pixels.
+                    let first = try await view.evaluateJavaScript("window.counter")
+                    let lo = Date().timeIntervalSince1970 * 1000
+                    try await Task.sleep(nanoseconds: 500_000_000)
+                    let hi = Date().timeIntervalSince1970 * 1000
+                    let last = try await view.evaluateJavaScript("window.counter")
+                    try save("bracket.json", ["before": first, "after": last, "lo": lo, "hi": hi])
+                } catch {
+                    try? save("observer-error.json", ["error": String(describing: error)])
+                }
+                // Retain source cadence even if screen recording could not start.
+                view.evaluateJavaScript("window.armMotion()", completionHandler: nil)
+            }
+            #else
             // Bracket a single compositor read before arming the measured window.
             view.evaluateJavaScript("window.counter") { before, _ in
                 let capture = Process()
@@ -37,6 +58,7 @@ final class Probe: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
                     view.evaluateJavaScript("window.armMotion()")
                 }
             }
+            #endif
         }
     }
 }
@@ -52,11 +74,32 @@ let view = WKWebView(frame: rect, configuration: config)
 view.navigationDelegate = delegate
 let window = DirectWindow(contentRect: rect, styleMask: [.borderless], backing: .buffered, defer: false)
 window.contentView = view
+#if DISPLAY_OBSERVER
+let observer = DisplayObserver()
+let target = UInt32(CommandLine.arguments[2])!
+func screenID(_ s: NSScreen) -> UInt32 {
+    (s.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
+}
+guard let intended = NSScreen.screens.first(where: { screenID($0) == target }) else {
+    try save("placement-error.json", ["target": target, "screens": NSScreen.screens.map(screenID)])
+    exit(3)
+}
+window.setFrameOrigin(NSPoint(x: floor(intended.frame.midX - rect.width / 2),
+                              y: floor(intended.frame.midY - rect.height / 2)))
+#else
 window.center()
+#endif
 window.makeKeyAndOrderFront(nil)
 app.activate(ignoringOtherApps: true)
 let screen = window.screen!
+#if DISPLAY_OBSERVER
+try save("placement.json", ["target":target, "actual":screenID(screen), "screen":NSStringFromRect(screen.frame),
+                           "window":NSStringFromRect(window.frame), "scale":screen.backingScaleFactor])
+guard screenID(screen) == target, screen.frame.contains(window.frame), screen.backingScaleFactor == 1 else { exit(3) }
+let mode = CGDisplayCopyDisplayMode(target)!
+#else
 let mode = CGDisplayCopyDisplayMode(CGMainDisplayID())!
+#endif
 try save("display.json", ["pixelWidth": mode.pixelWidth, "pixelHeight": mode.pixelHeight,
                           "logicalWidth": mode.width, "logicalHeight": mode.height,
                           "modeRefreshHz": mode.refreshRate, "screenMaximumFPS": screen.maximumFramesPerSecond,
