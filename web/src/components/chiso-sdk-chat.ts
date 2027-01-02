@@ -2367,12 +2367,14 @@ export class ChisoSDKChat extends LitElement {
       const turn = existing?.turn ?? input?.turn ?? (unified || harness === 'antigravity' ? ownedTurn : undefined) ?? this.currentTurn;
       markStart(turn);
       const messageId = orderedAssistantText ? event.itemId : undefined;
-      const index = unified && messageId
+      // A native message can keep streaming while concurrent tools finish.
+      // Rejoin that identity even when its earlier chunks precede tool rows.
+      const index = orderedAssistantText && messageId
         ? blocks.findLastIndex(block => block.kind === 'assistant' && block.turn === turn && block.id === messageId)
         : turn !== this.currentTurn ? blocks.findLastIndex(block => block.turn === turn)
         : blocks.length - 1;
       const last = blocks[index];
-      if (last?.kind === 'assistant' && last.turn === turn && last.channel !== 'voice' && (unified || !last.done) && last.id === messageId)
+      if (last?.kind === 'assistant' && last.turn === turn && last.channel !== 'voice' && (unified || harness === 'opencode' && !!messageId || !last.done) && last.id === messageId)
         blocks[index] = { ...last, text:last.text + (event.text || ''), at:unified ? last.at || event.at : event.at || last.at };
       else {
         const block: Block = { key:++this.nextBlockKey, turn, kind:'assistant', channel:'task', id:messageId, done:unified && turn < this.currentTurn, at:event.at, firstDeltaAt:event.at, text:event.text || '' };
@@ -2399,7 +2401,8 @@ export class ChisoSDKChat extends LitElement {
       const narrationIndex = harness === 'antigravity' && turn !== this.currentTurn ? blocks.findLastIndex(block => block.turn === turn) : blocks.length - 1;
       const last = blocks[narrationIndex];
       if (!input && last?.kind === 'assistant' && last.turn === turn && last.channel !== 'voice') {
-        if (orderedAssistantText && completed && !previous?.done)
+        // OpenCode tool completion is not an assistant-message boundary.
+        if (unified && completed && !previous?.done)
           blocks[narrationIndex] = { ...last, done:true, toolBoundary:true };
         else if (!orderedAssistantText && !completed && !last.done)
           blocks[narrationIndex] = { ...last, kind:'commentary', done:true };
