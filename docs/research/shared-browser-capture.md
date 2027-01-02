@@ -16,6 +16,12 @@ The implementation keeps the live document on its source host. Local and SSH vie
 
 On the same candidate, Intel Mac CI retained the WKWebView through reattachment with one document load. With the local pane closed it recorded 150 source callbacks and 19 distinct viewer values, including the initial image, in 5.011 seconds. The reconstruction had prior evaluator exposure to the final design. [Native verification artifact](https://github.com/kenotron-ms/chiso/actions/runs/53326449438/artifacts/18477412569)
 
+## Intel Mac display calibration
+
+The hosted Intel runner exposed one distinct mode, 1920 × 1080 at 30 Hz. Fixture `4889f809` added a 1600 × 1000, 60 Hz virtual display and placed the visible 1280 × 800 CSS WKWebView on it at DPR 1. ScreenCaptureKit decoded 18 complete counter samples between two independent source reads. The longest sequence of changing IDs on consecutive 60 Hz refreshes was four. The before and after display configurations matched. [Exact-SHA calibration artifact](https://github.com/kenotron-ms/chiso/actions/runs/53334661995/artifacts/18480662793)
+
+During 30 seconds, the direct page generated 1,726 IDs. The observer matched 931 after drain. Complete frames showed 20–34 distinct IDs per wall second, with a 33.3 ms median change interval, 50.0 ms p95 and 300.0 ms longest hold. There were 724 idle reports and 142 gaps in the observer trace spanning two refresh periods each. Those gaps leave individual missed IDs unattributable. The fixture can identify compositor pixels on this output. Sustained 60 fps remains unqualified even for direct rendering. The next calibration should show a simple native drawable with a numbered frame at each display refresh on the same output.
+
 ## Intel Mac sustained motion
 
 Intel run 53332031586 exercised the repaired fixture at `895deb0e` on macOS 26.7.3. The visible standalone WKWebView generated 898 IDs in 30 seconds on the runner’s 1920 × 1080, 30 Hz virtual display. A window screenshot decoded ID 39 between source reads 28 and 42. Each closed-pane run used a fresh chat and streamed its retained WKWebView over loopback to the Browser utility. The source, decoded image and canvas measured 1280 × 800 at DPR 1. [Native measurement artifact](https://github.com/kenotron-ms/chiso/actions/runs/53332031586/artifacts/18480067120)
