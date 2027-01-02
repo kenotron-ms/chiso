@@ -271,3 +271,11 @@ Reuse the shared viewer and address the existing document by machine, chat, brow
 On a fresh Linux dev-local and disposable Debian SSH peer, the desktop and phone-width utilities selected the same peer MCP tab. Both sampled RGB (30, 59, 89) from the 780 × 493 passive frame. The toolbars fitted at 501 and 390 CSS pixels with zero horizontal overflow. Both showed Viewer 1 during desktop control. After release, peer MCP read “Written through the SSH viewer”.
 
 Switching both viewers to a second chat stopped capture. A delayed successful listing from the first chat was canceled and the second chat stayed empty. Reopening recovered the same tab, load marker and draft after one document request. Including a separate Playwright CLI viewer, the peer recorded three capture starts and three stops. The run used pinned-key SSH, loopback dev-local authentication, an inert inference adapter and an emulated phone viewport.
+
+### Opening a tab on a connected SSH peer
+
+The toolbar uses the peer's Chromium capability and a separate creation capability negotiated by the SSH chat route. The home server checks the human request and its origin. For a bridged browser command, the peer admits only `new_tab` in the addressed chat.
+
+In two fresh runs, desktop and phone-width viewers opened the same passive 780 × 493 frame and peer-local MCP listed the same tab. Each run produced one tab and one document load. When the fixture discarded the successful creation response, the toolbar recovered the tab with one GET after the single POST. The second chat remained empty. A scoped agent, a mismatched origin and six other POST actions received 403.
+
+The previous read-only peer and a current peer with Chromium unavailable both showed zero New tab buttons. The checks used Linux dev-local, a pinned-key Debian SSH peer, loopback no-auth and emulated phone width. The independent CLI viewer also saw the tab and logged the existing fixture-related chat settings render error.

@@ -22,6 +22,8 @@ import (
 )
 
 const chromiumHostID = "local-chromium"
+const browserNewTabHeader = "X-Chiso-Browser-New-Tab"
+const browserCommandRoute = "POST /api/sdk-chats/{id}/browser"
 const browserListingRoute = "GET /api/sdk-chats/{id}/browser"
 
 type browserCommand struct {
@@ -49,10 +51,11 @@ type browserTab struct {
 }
 
 type browserListing struct {
-	HostID    string       `json:"hostId"`
-	SessionID string       `json:"sessionId"`
-	CanCreate bool         `json:"canCreate"`
-	Tabs      []browserTab `json:"tabs"`
+	HostID         string       `json:"hostId"`
+	SessionID      string       `json:"sessionId"`
+	CanCreate      bool         `json:"canCreate"`
+	RouteCanCreate bool         `json:"routeCanCreate,omitempty"`
+	Tabs           []browserTab `json:"tabs"`
 }
 
 // Each chat gets a private Chromium process, profile and debugging pipe.
@@ -76,7 +79,8 @@ func (s *Server) browserForRequest(r *http.Request) (*chatBrowser, string, int) 
 	if r.Header.Get("X-Chiso-Remote-Chat") != "" {
 		listing := r.Pattern == browserListingRoute && r.Header.Get("Upgrade") == ""
 		view := r.Pattern == browserViewRoute && strings.EqualFold(r.Header.Get("Upgrade"), "websocket")
-		if r.Method != http.MethodGet || (!listing && !view) || r.Header.Get("X-Chiso-Origin") != "" ||
+		create := r.Pattern == browserCommandRoute && r.Header.Get("Upgrade") == "" && r.Header.Get(browserNewTabHeader) == "1"
+		if !((r.Method == http.MethodGet && (listing || view)) || create) || r.Header.Get("X-Chiso-Origin") != "" ||
 			r.Header.Get("X-Chiso-Remote-Origin-Chat") != "" || !s.remoteChatBridgeRequest(r) {
 			return nil, "", http.StatusForbidden
 		}
@@ -270,6 +274,10 @@ func (s *Server) handleChatBrowser(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Invalid browser command", 400)
 			return
 		}
+		if r.Header.Get("X-Chiso-Remote-Chat") != "" && cmd.Action != "new_tab" {
+			http.Error(w, "Browser command unavailable", http.StatusForbidden)
+			return
+		}
 		switch cmd.Action {
 		case "hosts", "tabs":
 		case "tab_info", "close_tab", "inspect", "type", "evaluate":
@@ -311,13 +319,14 @@ func (s *Server) handleChatBrowser(w http.ResponseWriter, r *http.Request) {
 	}
 	value, status := b.run(r.Context(), chat, cmd)
 	if listing, ok := value.(browserListing); ok && r.Method == http.MethodGet {
+		listing.RouteCanCreate = r.Header.Get("X-Chiso-Remote-Chat") == "1" && r.Header.Get(browserNewTabHeader) == "1"
 		if path := macBrowserSocket(); path != "" {
 			tabs, err := listMacTabs(r.Context(), path, chat)
 			if err == nil {
 				listing.Tabs = append(listing.Tabs, tabs...)
-				value = listing
 			}
 		}
+		value = listing
 	}
 	if message, ok := value.(string); ok {
 		http.Error(w, message, status)

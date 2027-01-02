@@ -10,19 +10,22 @@ import (
 	"time"
 )
 
+func (s *Server) browserOrigin(r *http.Request) string {
+	if origin := s.publicBaseURL(); origin != "" {
+		return origin
+	}
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	return scheme + "://" + r.Host
+}
+
 // handleRemoteBrowserView runs behind the home session middleware. The peer's
 // normal viewer handler owns the target, frame credits and control generation.
 func (s *Server) handleRemoteBrowserView(w http.ResponseWriter, r *http.Request) {
-	origin := s.publicBaseURL()
-	if origin == "" {
-		scheme := "http"
-		if r.TLS != nil {
-			scheme = "https"
-		}
-		origin = scheme + "://" + r.Host
-	}
 	if r.Method != http.MethodGet || !strings.EqualFold(r.Header.Get("Upgrade"), "websocket") ||
-		r.Header.Get("Sec-WebSocket-Key") == "" || r.Header.Get("Origin") != origin ||
+		r.Header.Get("Sec-WebSocket-Key") == "" || r.Header.Get("Origin") != s.browserOrigin(r) ||
 		r.Header.Get("Authorization") != "" || r.Header.Get("X-Chiso-Agent") != "" || r.Header.Get("X-Chiso-Origin") != "" {
 		http.Error(w, "Browser viewer required", http.StatusForbidden)
 		return

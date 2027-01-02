@@ -98,10 +98,9 @@ export class ChisoBrowserView extends LitElement {
     try {
       const response = await fetch(this.endpoint, {signal: request.signal});
       if (!response.ok) throw Error();
-      const listing = await response.json() as {tabs:ViewTab[]; hostId:string; canCreate:boolean};
+      const listing = await response.json() as {tabs:ViewTab[]; hostId:string; canCreate:boolean; routeCanCreate?:boolean};
       if (request.signal.aborted) return;
-      // The SSH bridge admits discovery and viewing only.
-      this.creationHost = !this.remoteHost && listing.canCreate ? listing.hostId : '';
+      this.creationHost = listing.canCreate && (!this.remoteHost || listing.routeCanCreate === true) ? listing.hostId : '';
       if (!this.creationHost) this.enteringAddress = false;
       this.tabs = listing.tabs;
       const tab = this.tabs.find(item => item.id === this.selected) || this.tabs[0];

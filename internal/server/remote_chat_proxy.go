@@ -105,6 +105,16 @@ func (s *Server) handleRemoteChatProxy(w http.ResponseWriter, r *http.Request) {
 	out.Header.Del("X-Chiso-Remote-Origin-Chat")
 	out.Header.Del("X-Chiso-Remote-Origin-Scope")
 	out.Header.Del("X-Chiso-Work-Parent-Chats")
+	// Negotiate creation only on the selected chat's browser endpoint. The
+	// peer checks this marker again against the decoded command.
+	out.Header.Del(browserNewTabHeader)
+	browserChat, browserPath := strings.CutSuffix(chatID, "/browser")
+	if isChatPath && browserPath && browserChat != "" && !strings.Contains(browserChat, "/") &&
+		humanBrowserRequest(r) && r.Header.Get("X-Chiso-Origin") == "" {
+		if r.Method == http.MethodGet || (r.Method == http.MethodPost && r.Header.Get("Origin") == s.browserOrigin(r)) {
+			out.Header.Set(browserNewTabHeader, "1")
+		}
+	}
 	if agentRequest {
 		// The local capability is only valid here. Resolve it before the SSH
 		// hop and overwrite any caller-supplied remote identity.
