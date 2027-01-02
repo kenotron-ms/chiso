@@ -73,7 +73,15 @@ func runChatConnect() error {
 			r.Header.Set("Authorization", "Bearer "+token)
 		}
 	}
-	bridge := &stdioChatConn{reader: os.Stdin, writer: os.Stdout, done: make(chan struct{})}
+	// Hijack interrupts net/http's background read with SetReadDeadline.
+	// An inherited SSH stdin need not be pollable. Feed a deadline-capable
+	// reader without buffering or consuming any of the upgraded stream twice.
+	reader, input := net.Pipe()
+	go func() {
+		defer input.Close()
+		_, _ = io.Copy(input, os.Stdin)
+	}()
+	bridge := &stdioChatConn{reader: reader, writer: os.Stdout, done: make(chan struct{})}
 	listener := &singleChatListener{conn: bridge}
 	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := identity.NormalizeHeaders(r.Header); err != nil {
@@ -100,7 +108,7 @@ func runChatConnect() error {
 type chatBridgeReadStartKey struct{}
 
 type stdioChatConn struct {
-	reader *os.File
+	reader net.Conn
 	writer *os.File
 	done   chan struct{}
 	once   sync.Once
@@ -112,11 +120,13 @@ func (c *stdioChatConn) Close() error {
 	c.once.Do(func() { close(c.done); _ = c.reader.Close(); _ = c.writer.Close() })
 	return nil
 }
-func (c *stdioChatConn) LocalAddr() net.Addr              { return chatAddr("stdio") }
-func (c *stdioChatConn) RemoteAddr() net.Addr             { return chatAddr("ssh") }
-func (c *stdioChatConn) SetDeadline(time.Time) error      { return nil }
-func (c *stdioChatConn) SetReadDeadline(time.Time) error  { return nil }
-func (c *stdioChatConn) SetWriteDeadline(time.Time) error { return nil }
+func (c *stdioChatConn) LocalAddr() net.Addr  { return chatAddr("stdio") }
+func (c *stdioChatConn) RemoteAddr() net.Addr { return chatAddr("ssh") }
+func (c *stdioChatConn) SetDeadline(t time.Time) error {
+	return errors.Join(c.SetReadDeadline(t), c.SetWriteDeadline(t))
+}
+func (c *stdioChatConn) SetReadDeadline(t time.Time) error  { return c.reader.SetReadDeadline(t) }
+func (c *stdioChatConn) SetWriteDeadline(t time.Time) error { return c.writer.SetWriteDeadline(t) }
 
 type chatAddr string
 

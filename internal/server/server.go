@@ -451,6 +451,10 @@ func New(cfg Config) *Server {
 	s.mux.Handle("POST /api/remotes/{id}/disconnect", protect(http.HandlerFunc(s.handleRemotesDisconnect)))
 	s.mux.Handle("POST /api/remotes/{id}/provision", protect(http.HandlerFunc(s.handleRemotesProvision)))
 
+	// Android's app-owned Termux workspace has its own chat proxy.
+	if cfg.Termux == nil {
+		s.mux.Handle("GET /api/remote-chat/{machine}/api/sdk-chats/{chat}/browser/{host}/tabs/{tab}/view", authMW.Wrap(http.HandlerFunc(s.handleRemoteBrowserView)))
+	}
 	s.mux.Handle("/api/remote-chat/{id}/", protect(http.HandlerFunc(s.handleRemoteChatProxy)))
 	s.mux.Handle("GET /api/sdk-chat-purges", protect(http.HandlerFunc(s.handleSDKChatPurge)))
 	s.mux.Handle("POST /api/sdk-chat-purges", protect(http.HandlerFunc(s.handleSDKChatPurge)))

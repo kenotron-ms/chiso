@@ -40,6 +40,10 @@ func (s *Server) handleRemoteChatProxy(w http.ResponseWriter, r *http.Request) {
 		s.serveNativeWorkspace(w, request)
 		return
 	}
+	if r.Header.Get("Upgrade") != "" {
+		http.Error(w, "Upgrade unavailable", http.StatusForbidden)
+		return
+	}
 	libraryRead := r.Method == http.MethodGet && (rest == "/api/ai/library" || rest == "/api/ai/library/events") && humanBrowserRequest(r)
 	providerSetup := humanBrowserRequest(r) && (rest == "/api/ai/providers" || strings.HasPrefix(rest, "/api/ai/providers/") || rest == "/api/config" || rest == "/api/ai/library/crush/refresh")
 	resolveReadiness := r.Method == http.MethodGet && rest == "/api/resolve/readiness"

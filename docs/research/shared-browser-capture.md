@@ -255,3 +255,11 @@ The peer now admits the authenticated human chat bridge to the tab-list GET. The
 On a fresh dev-local at port 8341 and a disposable Debian peer, stdio MCP created one Chromium tab. The home browser's routed GET returned **200** and matched the complete MCP listing, including `local-chromium`, the chat and tab IDs, and `canCreate: true`. A second peer chat returned an empty list. The scoped home agent's GET and the human browser's command POST returned **403**. The viewer WebSocket failed to open. After disconnect, a separate Playwright CLI lease confirmed **409** while peer MCP still listed the original tab. The document loaded once.
 
 The fixture used pinned-host-key SSH, loopback dev authentication and an inert inference adapter. Go build, Go vet and frontend check:fast passed. A remote viewer relay and remote toolbar creation remain open.
+
+### Viewing a peer tab over SSH
+
+The home server authenticates the viewer and checks its origin before upgrading the tab-specific route. Go’s reverse proxy carries the WebSocket over the existing SSH chat connection. Removing the machine closes its open viewers. The peer owns the tab, capture and controller throughout.
+
+On a fresh Linux dev-local and Debian SSH peer, the home browser negotiated `chiso-browser-control.v2` and drew the first frame in 202.3 ms from socket construction, before takeover. The 780 × 493 frame’s center was RGB (30, 59, 89) for a static (30, 60, 90) source. A second chat received close code 1008. After takeover, peer MCP evaluation returned 409. Disconnect closed the viewer with code 1006 and stopped peer capture. Explicit reconnect drew the same tab in 203.0 ms and recovered its document marker and draft, “SSH unsaved 832b49”. The peer served the document once and logged three capture starts and three stops, including a separate Playwright CLI viewer.
+
+The streaming run used dev-local authentication and an inert inference adapter. In a separate auth-enabled DTU check, a signed-out upgrade returned 401. A valid PAM session reached the disconnected-machine check (409) with the configured origin and received 403 with a different origin. This slice exercised the relay directly from a browser. Remote toolbar selection and creation remain open. The reconstruction has prior evaluator exposure to the final design.

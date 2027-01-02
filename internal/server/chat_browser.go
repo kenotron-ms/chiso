@@ -74,10 +74,10 @@ func (s *Server) browserForRequest(r *http.Request) (*chatBrowser, string, int) 
 	defer h.mu.Unlock()
 	id := r.PathValue("id")
 	if r.Header.Get("X-Chiso-Remote-Chat") != "" {
-		// The authenticated human SSH bridge may discover this chat's tabs.
-		// Commands and viewer connections require their own admission.
-		if r.Pattern != browserListingRoute || r.Method != http.MethodGet || r.Header.Get("Upgrade") != "" ||
-			r.Header.Get("X-Chiso-Origin") != "" || !s.remoteChatBridgeRequest(r) {
+		listing := r.Pattern == browserListingRoute && r.Header.Get("Upgrade") == ""
+		view := r.Pattern == browserViewRoute && strings.EqualFold(r.Header.Get("Upgrade"), "websocket")
+		if r.Method != http.MethodGet || (!listing && !view) || r.Header.Get("X-Chiso-Origin") != "" ||
+			r.Header.Get("X-Chiso-Remote-Origin-Chat") != "" || !s.remoteChatBridgeRequest(r) {
 			return nil, "", http.StatusForbidden
 		}
 	} else if !humanBrowserRequest(r) || r.Header.Get("X-Chiso-Origin") != "" {

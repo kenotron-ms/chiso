@@ -78,6 +78,7 @@ type RemoteRegistry struct {
 	tr         RemoteTransport
 	members    map[string]transport.HostRef // key = HostRef.ID
 	generation map[string]uint64            // advances only when a removed host is re-added
+	removed    map[string]chan struct{}     // closed when this membership ends
 	lastState  map[string]HostState
 	lastErr    map[string]string
 	lastProbe  map[string]ProbeReport
@@ -93,6 +94,7 @@ func NewRemoteRegistry(tr RemoteTransport) *RemoteRegistry {
 		members:    make(map[string]transport.HostRef),
 		generation: make(map[string]uint64),
 		lastState:  make(map[string]HostState),
+		removed:    make(map[string]chan struct{}),
 		lastErr:    make(map[string]string),
 		lastProbe:  make(map[string]ProbeReport),
 		subs:       make(map[*Client]struct{}),
@@ -160,6 +162,17 @@ func (r *RemoteRegistry) Get(id string) (transport.HostRef, bool) {
 	return h, ok
 }
 
+// connectedMembership snapshots both the endpoint and its revocation signal.
+func (r *RemoteRegistry) connectedMembership(id string) (transport.HostRef, <-chan struct{}, bool) {
+	if r == nil {
+		return transport.HostRef{}, nil, false
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	host, ok := r.members[id]
+	return host, r.removed[id], ok && r.lastState[id] == HostConnected
+}
+
 // Add admits a host and starts a session for it on every attached browser.
 //
 // It rejects an ID containing "/" (rule P3): that single check is what makes
@@ -179,6 +192,7 @@ func (r *RemoteRegistry) Add(h transport.HostRef) error {
 	r.members[h.ID] = h
 	if !present {
 		r.generation[h.ID]++
+		r.removed[h.ID] = make(chan struct{})
 	}
 	generation := r.generation[h.ID]
 	if _, seen := r.lastState[h.ID]; !seen {
@@ -202,6 +216,10 @@ func (r *RemoteRegistry) Remove(id string) bool {
 	r.mu.Lock()
 	_, ok := r.members[id]
 	generation := r.generation[id]
+	if ok {
+		close(r.removed[id])
+		delete(r.removed, id)
+	}
 	delete(r.members, id)
 	delete(r.lastState, id)
 	delete(r.lastErr, id)
