@@ -188,7 +188,8 @@ func (s *Server) handleChatBrowserView(w http.ResponseWriter, r *http.Request) {
 	if conn.Subprotocol() == browserControlProtocol {
 		viewer = cast.control.newViewer()
 	}
-	conn.SetReadLimit(512)
+	// Includes JSON escaping for one bounded chunk of pasted text.
+	conn.SetReadLimit(64 << 10)
 	ready := make(chan struct{}, 1)
 	readerDone := make(chan struct{})
 	go func() {

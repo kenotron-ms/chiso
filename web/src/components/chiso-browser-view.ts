@@ -1,4 +1,5 @@
 import { LitElement, css, html, nothing } from 'lit';
+import { keyed } from 'lit/directives/keyed.js';
 import { customElement, property, state } from 'lit/decorators.js';
 import { RefreshCw } from 'lucide';
 import { apiPathForHost } from '../lib/base-path.js';
@@ -18,6 +19,7 @@ export class ChisoBrowserView extends LitElement {
   @state() private tabs: ViewTab[] = [];
   @state() private status = 'Loading tabs…';
   @state() private control?: ViewerControl;
+  private composing = false;
   private activePointer?: number;
   private request?: AbortController;
   private socket?: WebSocket;
@@ -29,9 +31,10 @@ export class ChisoBrowserView extends LitElement {
     chiso-ui-select { flex:1; min-width:0; }
     .identity { display:flex; flex-direction:column; flex:none; color:var(--ui-text-muted); font:var(--ui-text-xs)/1.2 var(--ui-font-sans); }
     .owner { color:var(--ui-text); }
-    .viewport { display:grid; flex:1; min-height:0; min-width:0; place-items:center; overflow:hidden; }
+    .viewport { position:relative; display:grid; flex:1; min-height:0; min-width:0; place-items:center; overflow:hidden; }
     canvas { grid-area:1 / 1; width:100%; height:100%; min-height:0; min-width:0; object-fit:contain; }
     canvas[controlled] { touch-action:none; user-select:none; }
+    textarea { position:absolute; width:1px; height:1px; padding:0; border:0; opacity:0; pointer-events:none; font-size:16px; }
     canvas[hidden] { display:none; }
     [role=status] { grid-area:1 / 1; color:var(--ui-text-muted); }
   `;
@@ -96,7 +99,10 @@ export class ChisoBrowserView extends LitElement {
         if (this.socket !== socket) return;
         if (typeof data === 'string') {
           const next = JSON.parse(data) as ViewerControl;
-          if (this.control?.generation !== next.generation) this.clearPointer();
+          if (this.control?.generation !== next.generation) {
+            this.clearPointer();
+            this.composing = false;
+          }
           this.control = next;
           return;
         }
@@ -139,7 +145,7 @@ export class ChisoBrowserView extends LitElement {
     if (id !== undefined && canvas?.hasPointerCapture(id)) canvas.releasePointerCapture(id);
   }
 
-  private sendInput(type:string, data:Record<string,number> = {}) {
+  private sendInput(type:string, data:Record<string,number|string> = {}) {
     if (this.hasControl && this.socket?.readyState === WebSocket.OPEN) {
       this.socket.send(JSON.stringify({type, generation:this.control!.generation, ...data}));
     }
@@ -182,6 +188,13 @@ export class ChisoBrowserView extends LitElement {
         if (active || !inside || event.button !== 0) return;
         (event.currentTarget as HTMLCanvasElement).setPointerCapture(event.pointerId);
         this.activePointer = event.pointerId;
+        const keyboard = this.renderRoot.querySelector('textarea');
+        if (keyboard) {
+          const box = keyboard.parentElement!.getBoundingClientRect();
+          keyboard.style.left = (event.clientX - box.left) + 'px';
+          keyboard.style.top = (event.clientY - box.top) + 'px';
+          keyboard.focus({preventScroll:true});
+        }
         this.sendInput('down', {x,y});
         break;
       case 'pointermove':
@@ -211,6 +224,80 @@ export class ChisoBrowserView extends LitElement {
     this.sendInput('wheel', {x,y, deltaX:event.deltaX * (page ? 1 : unit/width), deltaY:event.deltaY * (page ? 1 : unit/height)});
   }
 
+  // Editing events stay on the focused input for this ownership generation.
+  private currentKeyboard(event:Event) {
+    const keyboard = event.currentTarget as HTMLTextAreaElement;
+    return this.hasControl && keyboard.dataset.generation === String(this.control?.generation);
+  }
+
+  private key(event:KeyboardEvent) {
+    event.stopPropagation();
+    if (!this.currentKeyboard(event) || event.isComposing || this.composing ||
+        event.keyCode === 229 || ['Dead','Process','Unidentified'].includes(event.key)) return;
+    // Let the viewer browser read its clipboard and deliver one paste event.
+    if (((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'v') ||
+        (event.shiftKey && event.key === 'Insert')) return;
+    event.preventDefault();
+    const modifiers = Number(event.altKey) | Number(event.ctrlKey) << 1 |
+      Number(event.metaKey) << 2 | Number(event.shiftKey) << 3;
+    const printable = (!event.ctrlKey && !event.metaKey || event.getModifierState('AltGraph')) &&
+      [...event.key].length === 1;
+    const text = event.key === 'Enter' ? '\r' : printable ? event.key : '';
+    this.sendInput(event.type === 'keydown' ? 'keyDown' : 'keyUp',
+      {key:event.key, code:event.code, keyCode:event.keyCode, modifiers, text});
+  }
+
+  private composition(event:CompositionEvent) {
+    event.stopPropagation();
+    if (!this.currentKeyboard(event)) return;
+    if (event.type === 'compositionstart') {
+      this.composing = true;
+    } else if (this.composing) {
+      const done = event.type === 'compositionend';
+      this.sendInput(done ? 'commit' : 'preedit', {text:event.data});
+      this.composing = !done;
+      if (done) (event.currentTarget as HTMLTextAreaElement).value = '';
+    }
+  }
+
+  private insertText(text:string) {
+    // Each chunk fits the socket limit even after JSON escaping.
+    for (let start = 0; start < text.length;) {
+      let end = Math.min(start + 8192, text.length);
+      if (end < text.length && text.charCodeAt(end) >= 0xdc00 && text.charCodeAt(end) <= 0xdfff) end--;
+      this.sendInput('text', {text:text.slice(start,end)});
+      start = end;
+    }
+  }
+
+  private paste(event:ClipboardEvent) {
+    event.stopPropagation();
+    event.preventDefault();
+    if (this.currentKeyboard(event)) this.insertText(event.clipboardData?.getData('text/plain') ?? '');
+  }
+
+  private beforeInput(event:InputEvent) {
+    event.stopPropagation();
+    if (!this.currentKeyboard(event) || event.isComposing || this.composing) return;
+    // Soft keyboards and dictation can insert text without a physical key.
+    event.preventDefault();
+    if (event.inputType === 'insertText' && event.data) this.insertText(event.data);
+    if (event.inputType === 'insertLineBreak') this.insertText('\n');
+    if (event.inputType === 'deleteContentBackward' || event.inputType === 'deleteContentForward') {
+      const backward = event.inputType === 'deleteContentBackward';
+      const key = backward ? 'Backspace' : 'Delete';
+      const data = {key, code:key, keyCode:backward ? 8 : 46};
+      this.sendInput('keyDown', data);
+      this.sendInput('keyUp', data);
+    }
+  }
+
+  private blurKeyboard(event:FocusEvent) {
+    if (this.currentKeyboard(event)) this.sendInput('blur');
+    this.composing = false;
+    (event.currentTarget as HTMLTextAreaElement).value = '';
+  }
+
   override render() {
     return html`<header>
       <chiso-ui-select size="small" aria-label="Shared browser tab" .value=${this.tabs.length ? this.selected : ''}
@@ -228,6 +315,11 @@ export class ChisoBrowserView extends LitElement {
     </header><div class="viewport"><canvas ?controlled=${this.hasControl}
       @pointerdown=${this.pointer} @pointermove=${this.pointer} @pointerup=${this.pointer}
       @pointercancel=${this.pointer} @lostpointercapture=${this.pointer} @wheel=${this.wheel} ?hidden=${!!this.status} aria-label="Shared browser page"></canvas>
+      ${this.hasControl && !this.status ? keyed(this.control!.generation, html`<textarea
+        aria-label="Shared page keyboard" data-generation=${this.control!.generation} autocapitalize="off"
+        autocomplete="off" spellcheck="false" @keydown=${this.key} @keyup=${this.key} @beforeinput=${this.beforeInput}
+        @compositionstart=${this.composition} @compositionupdate=${this.composition} @compositionend=${this.composition}
+        @blur=${this.blurKeyboard} @paste=${this.paste}></textarea>`) : nothing}
       ${this.status ? html`<span role="status">${this.status}</span>` : nothing}</div>`;
   }
 }

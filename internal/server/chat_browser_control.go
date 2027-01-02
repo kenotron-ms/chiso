@@ -9,7 +9,7 @@ import (
 	"github.com/chromedp/cdproto/input"
 )
 
-// The controller lock orders input and button cleanup against ownership changes.
+// The controller lock orders input and cleanup against ownership changes.
 type tabControl struct {
 	mu         sync.Mutex
 	viewers    uint64
@@ -17,6 +17,8 @@ type tabControl struct {
 	generation uint64
 	changed    chan struct{}
 	held       bool
+	composing  bool
+	keys       map[string]input.DispatchKeyEventParams
 }
 
 type viewerState struct {
@@ -53,7 +55,7 @@ func (cast *tabCast) take(viewer uint64) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.owner != viewer {
-		if err := cast.cancelPointerLocked(); err != nil {
+		if err := cast.cancelInputLocked(); err != nil {
 			return err
 		}
 		c.setLocked(viewer)
@@ -66,13 +68,14 @@ func (cast *tabCast) release(viewer uint64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.owner == viewer && viewer != 0 {
-		// If CDP fails, keep held set. The next take must clean up first.
-		_ = cast.cancelPointerLocked()
+		// A failed cleanup is retried before the next take.
+		_ = cast.cancelInputLocked()
 		c.setLocked(0)
 	}
 }
 
 type viewerInput struct {
+	keyInput
 	Type       string   `json:"type"`
 	Generation uint64   `json:"generation"`
 	X          *float64 `json:"x"`
@@ -127,7 +130,10 @@ func (cast *tabCast) handleInput(ctx context.Context, viewer uint64, msg viewerI
 	if ctx.Err() != nil || c.owner != viewer || c.generation != msg.Generation {
 		return nil
 	}
-	if msg.Type == "cancel" {
+	switch msg.Type {
+	case "keyDown", "keyUp", "text", "preedit", "commit", "blur":
+		return cast.keyboardLocked(msg)
+	case "cancel":
 		return cast.cancelPointerLocked()
 	}
 	if msg.X == nil || msg.Y == nil || *msg.X < 0 || *msg.X >= 1 || *msg.Y < 0 || *msg.Y >= 1 {
