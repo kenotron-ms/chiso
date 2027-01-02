@@ -4,6 +4,7 @@ go 1.27.5
 
 require (
 	github.com/BurntSushi/toml v1.6.0
+	github.com/anchorbrowser/govnc v0.1.1-0.20261021133657-7e0e1c7c0ff8
 	github.com/anthropics/anthropic-sdk-go v1.84.0
 	github.com/aws/aws-sdk-go-v2 v1.49.1
 	github.com/charmbracelet/crush/chisoembedded v0.0.0
@@ -48,7 +49,6 @@ require (
 	github.com/Microsoft/go-winio v0.6.4 // indirect
 	github.com/PuerkitoBio/goquery v1.13.0 // indirect
 	github.com/alecthomas/chroma/v2 v2.27.0 // indirect
-	github.com/anchorbrowser/govnc v0.1.1-0.20261021133657-7e0e1c7c0ff8 // indirect
 	github.com/andybalholm/brotli v1.2.7 // indirect
 	github.com/andybalholm/cascadia v1.3.4 // indirect
 	github.com/atotto/clipboard v0.1.4 // indirect
