@@ -456,7 +456,7 @@ async function observeViewers() {
     if(process.env.REPLAY_WINDOW_OUTPUT) {
       for(const state of [report.composerDuringCapture,report.composerAfterMotion,report.composerAfterDetach]) {
         assert.ok(state.focused);
-        assert.equal(state.draft.toLowerCase(),'cd');
+        assert.equal(state.draft.toLowerCase(),'cb');
       }
     }
     report.passed=true;

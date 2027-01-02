@@ -106,7 +106,7 @@ export async function observeSustained({desktop, report, openPane, native, nativ
     report.observerFilter=JSON.parse(await readFile(path.join(windowOutput,'filter.json'),'utf8'));
     assert.equal(report.observerFilter.pid,window.pid,'observer must capture the retained app');
     assert.equal(report.observerFilter.id,window.window,'observer must capture the retained source window');
-    await helper('type','d');
+    await helper('type','b');
     report.composerDuringCapture=JSON.parse((await helper('state')).stdout);
   }
   startMotion();
