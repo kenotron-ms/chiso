@@ -348,7 +348,7 @@ func (cast *tabCast) readViewer(ctx context.Context, conn *websocket.Conn, viewe
 					return
 				}
 				switch input.Type {
-				case "click", "down", "move", "up", "wheel", "cancel", "keyDown", "text", "preedit", "commit", "blur":
+				case "resize", "click", "down", "move", "up", "wheel", "cancel", "keyDown", "text", "preedit", "commit", "blur":
 				default:
 					continue
 				}

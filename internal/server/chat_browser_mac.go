@@ -171,7 +171,7 @@ func openMacPresentation(ctx context.Context, path, chat string, id target.ID, l
 }
 
 // The native command snapshots the existing WKWebView. Never select, open or
-// resize it for a viewer. Wait between completed requests even on a slow host.
+// navigate it for a viewer. Wait between completed requests even on a slow host.
 func (cast *tabCast) pullMacFrames(ctx context.Context, path, chat string, id target.ID, presentation *http.Response) {
 	defer close(cast.done)
 	ctx, cancel := context.WithCancel(ctx)
@@ -191,6 +191,7 @@ func (cast *tabCast) pullMacFrames(ctx context.Context, path, chat string, id ta
 	defer log.Printf("chat browser capture stopped: %s", id)
 	for ctx.Err() == nil {
 		var shot struct {
+			frameViewport
 			Control  viewerState
 			MimeType string
 			Data     []byte
@@ -201,7 +202,11 @@ func (cast *tabCast) pullMacFrames(ctx context.Context, path, chat string, id ta
 		if cast.mac != nil {
 			cast.syncMacState(shot.Control)
 		}
-		cast.publish(shot.Data, nil)
+		var geometry *frameGeometry
+		if shot.Width > 0 && shot.Height > 0 {
+			geometry = &frameGeometry{frameViewport: shot.frameViewport}
+		}
+		cast.publish(shot.Data, geometry)
 		select {
 		case <-ctx.Done():
 			return

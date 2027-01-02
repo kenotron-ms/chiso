@@ -307,14 +307,14 @@ func (c *Companion) runBrowserControl(command browserControlCommand) (any, error
 		delete(c.browserRefs, id)
 		return map[string]string{"action": command.Action}, nil
 	case "screenshot":
-		data, err := c.browserScreenshot(id)
+		data, width, height, err := c.browserScreenshot(id)
 		if err != nil {
 			return nil, err
 		}
 		if len(data) > 1800000 {
 			return nil, errors.New("screenshot too large")
 		}
-		return map[string]any{"mimeType": "image/jpeg", "data": data, "control": tab.control}, nil
+		return map[string]any{"mimeType": "image/jpeg", "data": data, "cssWidth": width, "cssHeight": height, "control": tab.control}, nil
 	case "inspect", "click", "type", "key", "scroll":
 		if command.Action == "type" && command.Text == "" {
 			return nil, errors.New("text is required")

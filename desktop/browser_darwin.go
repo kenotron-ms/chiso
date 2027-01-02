@@ -74,8 +74,9 @@ static void browserCallAsyncPage(void* pointer, const char* script, uint64_t req
     }];
 }
 
-static void browserSnapshot(void* pointer, uint64_t requestID) {
+static void browserSnapshot(void* pointer, uint64_t requestID, double* width, double* height) {
     WKWebView* browser = (WKWebView*)pointer;
+    *width = NSWidth(browser.bounds); *height = NSHeight(browser.bounds);
     [browser takeSnapshotWithConfiguration:nil completionHandler:^(NSImage* image, NSError* error) {
         if (error || image == nil) {
             chisoBrowserResult(requestID, NULL, error ? error.localizedDescription.UTF8String : "Snapshot unavailable");
@@ -103,6 +104,16 @@ static void browserSnapshot(void* pointer, uint64_t requestID) {
 - (NSView*)hitTest:(NSPoint)point { return nil; }
 - (BOOL)isOpaque { return NO; }
 @end
+// The container fits the source in the local pane while WebKit lays out the
+// document at its controller's viewport. Empty regions yield to the app.
+@interface ChisoBrowserContainer : NSView
+@end
+@implementation ChisoBrowserContainer
+- (NSView*)hitTest:(NSPoint)point {
+    NSView* hit = [super hitTest:point];
+    return hit == self ? nil : hit;
+}
+@end
 // Reserve an off-display screen coordinate for the release of an interrupted
 // viewer gesture. Screen coordinates are shared by the view and its subframes.
 static const NSInteger viewerCancelScreenX = -1048576;
@@ -127,8 +138,9 @@ static const NSInteger viewerCancelScreenX = -1048576;
 - (NSArray*)accessibilityChildren { return (captureOnly || viewerControlled) ? @[] : [super accessibilityChildren]; }
 - (NSView*)hitTest:(NSPoint)point {
     if (captureOnly) return nil;
-    NSPoint local = [self convertPoint:point fromView:self.superview];
-    if (self.isFlipped) local.y = self.bounds.size.height - local.y;
+    NSPoint local = [self.superview convertPoint:point toView:self.superview.superview];
+    local.x -= NSMinX(self.superview.frame);
+    local.y -= NSMinY(self.superview.frame);
     for (NSDictionary* region in appRegions) {
         NSRect rect = NSRectFromString(region[@"rect"]);
         CGFloat radius = [region[@"radius"] doubleValue];
@@ -221,16 +233,17 @@ static CALayer* browserAlphaMask(CGImageRef image, NSRect bounds) {
 static void browserAppLayers(void* pointer, const char* json, double x, double y) {
     ChisoUtilityBrowser* browser = (ChisoUtilityBrowser*)pointer;
     CGFloat scale = browser.window.backingScaleFactor ?: 1;
-    NSRect bounds = browser.bounds;
+    NSView* container = browser.superview;
+    NSRect bounds = (NSRect){NSZeroPoint,container.frame.size};
     NSString* raw = [NSString stringWithUTF8String:json];
-    NSString* key = [NSString stringWithFormat:@"%@|%@|%g|%g|%g",raw,NSStringFromRect(bounds),x,y,scale];
-    browser->appShadows.frame = browser.frame;
+    NSString* key = [NSString stringWithFormat:@"%@|%@|%@|%g|%g|%g",raw,NSStringFromRect(bounds),NSStringFromRect(container.bounds),x,y,scale];
+    browser->appShadows.frame = container.frame;
     if ([browser->appLayerKey isEqualToString:key]) return;
     [browser->appLayerKey release]; browser->appLayerKey = [key copy];
     NSArray* regions = [NSJSONSerialization JSONObjectWithData:[raw dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
     if (![regions isKindOfClass:[NSArray class]]) regions = @[];
     NSMutableArray* localRegions = [NSMutableArray array];
-    browser.wantsLayer = YES;
+    container.wantsLayer = YES;
     browser->appShadows.wantsLayer = YES;
     browser->appShadows.layer.sublayers = nil;
     // Cap raster memory even for unusually large/high-density windows.
@@ -279,7 +292,7 @@ static void browserAppLayers(void* pointer, const char* json, double x, double y
     [browser->appRegions release]; browser->appRegions = [localRegions copy];
     CGImageRef image = CGBitmapContextCreateImage(mask); CGContextRelease(mask);
     [CATransaction begin]; [CATransaction setDisableActions:YES];
-    browser.layer.mask = browserAlphaMask(image,bounds);
+    container.layer.mask = browserAlphaMask(image,container.bounds);
     browser->appShadows.layer.mask = browserAlphaMask(image,bounds);
     [CATransaction commit]; CGImageRelease(image);
 }
@@ -329,10 +342,13 @@ static void* browserCreate(void* windowPtr, const char* address) {
     [configuration release];
     browser.hidden = YES;
     browser.allowsBackForwardNavigationGestures = YES;
-    [window.contentView addSubview:browser];
+    ChisoBrowserContainer* container = [[ChisoBrowserContainer alloc] initWithFrame:browser.frame];
+    [container addSubview:browser];
+    [window.contentView addSubview:container];
+    [container release];
     browser->appShadows = [[ChisoBrowserShadowView alloc] initWithFrame:browser.frame];
     browser->appShadows.hidden = YES;
-    [window.contentView addSubview:browser->appShadows positioned:NSWindowAbove relativeTo:browser];
+    [window.contentView addSubview:browser->appShadows positioned:NSWindowAbove relativeTo:container];
     NSString* raw = [NSString stringWithUTF8String:address];
     NSURL* url = [NSURL URLWithString:raw];
     if (url != nil && raw.length > 0) [browser loadRequest:[NSURLRequest requestWithURL:url]];
@@ -342,7 +358,7 @@ static void* browserCreate(void* windowPtr, const char* address) {
 static void browserRemove(void* pointer) {
     WKWebView* browser = (WKWebView*)pointer;
     [browser stopLoading];
-    [browser removeFromSuperview];
+    [browser.superview removeFromSuperview];
     [browser release];
 }
 
@@ -428,11 +444,15 @@ static void browserShow(void* pointer, bool show, bool capturing, bool controlle
     browser->appShadows.hidden = !show;
 }
 
-static void browserFrame(void* pointer, void* windowPtr, double x, double y, double width, double height) {
+static void browserFrame(void* pointer, void* windowPtr, double x, double y, double width, double height, double sourceWidth, double sourceHeight) {
+    WKWebView* view = (WKWebView*)pointer;
+    NSView* container = view.superview;
     NSWindow* window = (NSWindow*)windowPtr;
     NSView* content = window.contentView;
     double bottom = content.bounds.size.height - y - height;
-    ((WKWebView*)pointer).frame = NSMakeRect(x, bottom, width, height);
+    container.frame = NSMakeRect(x, bottom, width, height);
+    container.bounds = NSMakeRect(0, 0, sourceWidth, sourceHeight);
+    view.frame = container.bounds;
 }
 
 static void browserNavigate(void* pointer, const char* address) {
@@ -518,21 +538,22 @@ func (c *Companion) browserEvaluatePage(id, script string) (string, error) {
 	}
 }
 
-func (c *Companion) browserScreenshot(id string) (string, error) {
+func (c *Companion) browserScreenshot(id string) (string, float64, float64, error) {
 	c.mu.Lock()
 	tab := c.browserTabs[id]
 	c.mu.Unlock()
 	if tab == nil {
-		return "", errors.New("browser tab not found")
+		return "", 0, 0, errors.New("browser tab not found")
 	}
 	requestID, response := browserResultSubscribe()
-	application.InvokeSync(func() { C.browserSnapshot(tab.view, C.uint64_t(requestID)) })
+	var width, height C.double
+	application.InvokeSync(func() { C.browserSnapshot(tab.view, C.uint64_t(requestID), &width, &height) })
 	select {
 	case result := <-response:
-		return result.value, result.err
+		return result.value, float64(width), float64(height), result.err
 	case <-time.After(15 * time.Second):
 		browserResultCancel(requestID)
-		return "", errors.New("browser screenshot timed out")
+		return "", 0, 0, errors.New("browser screenshot timed out")
 	}
 }
 
@@ -626,10 +647,22 @@ func (c *Companion) browserLayout() {
 		for _, tab := range tabs {
 			show := visible && tab.started && tab.id == active && rect.Width > 0 && rect.Height > 0
 			C.browserShow(tab.view, C.bool(show), C.bool(tab.captures > 0), C.bool(tab.control.Controller != 0), C.uint64_t(tab.control.Generation))
-			if rect.Width > 0 && rect.Height > 0 {
-				C.browserFrame(tab.view, window.NativeWindow(), C.double(rect.X), C.double(rect.Y), C.double(rect.Width), C.double(rect.Height))
+			frame := rect
+			w, h := rect.Width, rect.Height
+			if tab.control.width > 0 {
+				w, h = float64(tab.control.width), float64(tab.control.height)
+				frame.Width, frame.Height = w, h
 				if show {
-					C.browserAppLayers(tab.view, geometry, C.double(rect.X), C.double(rect.Y))
+					scale := min(rect.Width/w, rect.Height/h)
+					frame.Width, frame.Height = w*scale, h*scale
+					frame.X += (rect.Width - frame.Width) / 2
+					frame.Y += (rect.Height - frame.Height) / 2
+				}
+			}
+			if w > 0 && h > 0 {
+				C.browserFrame(tab.view, window.NativeWindow(), C.double(frame.X), C.double(frame.Y), C.double(frame.Width), C.double(frame.Height), C.double(w), C.double(h))
+				if show {
+					C.browserAppLayers(tab.view, geometry, C.double(frame.X), C.double(frame.Y))
 				}
 			}
 		}
@@ -722,6 +755,7 @@ func (c *Companion) browserAction(id string, action string, address string) erro
 }
 
 type browserTabState struct {
+	CanResize    bool                 `json:"canResize"`
 	CanKeyboard  bool                 `json:"canKeyboard"`
 	CanPointer   bool                 `json:"canPointer"`
 	CanClick     bool                 `json:"canClick"`
@@ -745,7 +779,7 @@ func (c *Companion) browserState() (string, []browserTabState) {
 	application.InvokeSync(func() {
 		for _, tab := range tabs {
 			urlValue, titleValue := C.browserURL(tab.view), C.browserTitle(tab.view)
-			states = append(states, browserTabState{CanClick: true, CanPointer: true, CanKeyboard: true, Control: tab.control, ID: tab.id, URL: C.GoString(urlValue), Title: C.GoString(titleValue), CanGoBack: bool(C.browserCanGoBack(tab.view)), CanGoForward: bool(C.browserCanGoForward(tab.view))})
+			states = append(states, browserTabState{CanResize: true, CanClick: true, CanPointer: true, CanKeyboard: true, Control: tab.control, ID: tab.id, URL: C.GoString(urlValue), Title: C.GoString(titleValue), CanGoBack: bool(C.browserCanGoBack(tab.view)), CanGoForward: bool(C.browserCanGoForward(tab.view))})
 			C.free(unsafe.Pointer(urlValue))
 			C.free(unsafe.Pointer(titleValue))
 		}

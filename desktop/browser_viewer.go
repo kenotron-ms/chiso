@@ -9,16 +9,18 @@ import (
 // bridgeMu orders viewer commands, local takeover, presentation teardown and
 // native input delivery. A disconnected cast cannot release a newer cast.
 type browserViewerControl struct {
-	lease      string
-	Controller uint64 `json:"controller"`
-	Generation uint64 `json:"generation"`
-	Local      bool   `json:"local"`
+	lease         string
+	width, height int
+	Controller    uint64 `json:"controller"`
+	Generation    uint64 `json:"generation"`
+	Local         bool   `json:"local"`
 }
 
 func (s *browserViewerControl) set(viewer uint64, local bool) {
 	if s.Controller != viewer || s.Local != local {
 		s.Controller, s.Local = viewer, local
 		s.Generation++
+		s.width, s.height = 0, 0
 	}
 }
 
@@ -30,6 +32,7 @@ func (c *Companion) handleBrowserViewer(w http.ResponseWriter, r *http.Request) 
 		DeltaX, DeltaY               float64
 		Key, Text                    string
 		Modifiers                    int
+		Width, Height                int
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 128<<10)).Decode(&cmd) != nil ||
 		cmd.Viewer == 0 || cmd.SessionID == "" || !strings.HasPrefix(cmd.ID, cmd.SessionID+":") {
@@ -51,6 +54,13 @@ func (c *Companion) handleBrowserViewer(w http.ResponseWriter, r *http.Request) 
 	case "release":
 		if state.Controller == cmd.Viewer {
 			state.set(0, false)
+		}
+	case "resize":
+		if state.Controller == cmd.Viewer && state.Generation == cmd.Generation &&
+			cmd.Width > 0 && cmd.Height > 0 && cmd.Width <= 4096 && cmd.Height <= 4096 &&
+			(state.width != cmd.Width || state.height != cmd.Height) {
+			state.width, state.height = cmd.Width, cmd.Height
+			c.browserLayout()
 		}
 	case "keyDown", "text", "commit", "preedit", "blur":
 		if state.Controller == cmd.Viewer && state.Generation == cmd.Generation && len(cmd.Key) <= 128 && cmd.Modifiers&^15 == 0 {

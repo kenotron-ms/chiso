@@ -37,6 +37,7 @@ type browserCommand struct {
 
 type browserTab struct {
 	CanKeyboard bool      `json:"canKeyboard,omitempty"`
+	CanResize   bool      `json:"canResize,omitempty"`
 	CanPointer  bool      `json:"canPointer,omitempty"`
 	CanClick    bool      `json:"canClick,omitempty"`
 	HostID      string    `json:"hostId"`

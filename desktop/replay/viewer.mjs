@@ -203,17 +203,34 @@ try {
       }
       throw Error('Missing native control '+label);
     }
-    const {value:target}=await mcp('evaluate',{id:report.target,script:`
-      const r=document.querySelector('#mark').getBoundingClientRect();
-      const phrase=document.querySelector('#phrase').getBoundingClientRect();
-      const scroll=document.querySelector('#scroller').getBoundingClientRect();
-      const draft=document.querySelector('#draft').getBoundingClientRect();
-      const pt=(x,y)=>({x:x/innerWidth,y:y/innerHeight});
-      return {x:r.x+r.width/2,y:r.y+r.height/2,w:innerWidth,h:innerHeight,
-        start:pt(phrase.left+1,phrase.top+phrase.height/2),end:pt(phrase.right-1,phrase.top+phrase.height/2),
-        field:pt(draft.x+12,draft.y+12), scroll:pt(scroll.left+60,scroll.top+40)};`});
-    report.expected=target;
-    const fraction={x:target.x/target.w,y:target.y/target.h};
+    async function layout(p, previous) {
+      const host=p.locator('chiso-browser-view');
+      const sample=await p.waitForFunction(([el,old])=>{
+        const viewport=el.renderRoot.querySelector('.viewport'), canvas=viewport.querySelector('canvas');
+        const w=viewport.clientWidth,h=viewport.clientHeight;
+        if(old && w===old.w && h===old.h) return;
+        if(el.hasControl && w===el.paintedViewport?.cssWidth && h===el.paintedViewport.cssHeight)
+          return {w,h,pixels:[canvas.width,canvas.height]};
+      },[await host.elementHandle(),previous],{timeout:10000});
+      const frame=await sample.jsonValue();
+      const source=await waitEvent(0,e=>e.type==='layout' && e.w===frame.w && e.h===frame.h);
+      return {...source,pixels:frame.pixels};
+    }
+    const middle=t=>({x:t.x/t.w,y:t.y/t.h});
+    async function corners(p,label,t) {
+      const hits=[];
+      for(const id of ['TL','TR','BL','BR']) {
+        const x=id.endsWith('L')?2:t.w-2, y=id.startsWith('T')?2:t.h-2;
+        const point=await viewerPoint(p,{x:x/t.w,y:y/t.h}), seq=nextSeq();
+        await p.mouse.click(point.x,point.y);
+        const hit=await waitEvent(seq,e=>e.type==='click');
+        hits.push(hit);
+        assert.ok(hit.trusted && hit.target===id && Math.abs(hit.x-x)<=2 && Math.abs(hit.y-y)<=2,
+          JSON.stringify({label,id,x,y,hit}));
+      }
+      (report.corners??=[]).push({label,source:[t.w,t.h],pixels:t.pixels,hits});
+      await p.screenshot({path:path.join(out,label+'.png')});
+    }
     async function viewerPoint(p,fraction) {
       return p.locator('chiso-browser-view canvas').evaluate((el,pt)=>{
         const r=el.getBoundingClientRect(),scale=Math.min(r.width/el.width,r.height/el.height);
@@ -222,7 +239,7 @@ try {
     }
     const generation=p=>p.locator('chiso-browser-view').evaluate(el=>el.control.generation);
     const lateInput=(p,g,type='click')=>p.locator('chiso-browser-view').evaluate((el,msg)=>el.socket.send(JSON.stringify(msg)),
-      {type,generation:g,...fraction});
+      {type,generation:g,x:0.5,y:0.5});
     await withSharedContext({owner:run+'-phone',contextOptions:{hasTouch:true}}, async({context:phoneContext})=>{
       const phone=await phoneContext.newPage();
       await openPane(phone,390,844);
@@ -241,7 +258,7 @@ try {
         assert.deepEqual([editor.value,editor.start,editor.end],[value,caret,caret],label);
       }
       const clickEditor=async(p)=>{
-        const {x,y}=await viewerPoint(p,target.field);
+        const {x,y}=await viewerPoint(p,(await layout(p)).field);
         await p.mouse.click(x,y);
       };
       await clickEditor(desktop);
@@ -250,6 +267,13 @@ try {
         await desktop.keyboard.type('draft'[i-1]);
         await expectEdit('type '+i,'draft'.slice(0,i));
       }
+      const initial=await layout(desktop);
+      await corners(desktop,'desktop-initial',initial);
+      await desktop.setViewportSize({width:1160,height:730});
+      const resized=await layout(desktop,initial);
+      assert.notDeepEqual([resized.w,resized.h],[initial.w,initial.h]);
+      await corners(desktop,'desktop-resized',resized);
+      await clickEditor(desktop); await desktop.keyboard.press('End');
       await desktop.keyboard.press('ArrowLeft'); await expectEdit('left','draft',4);
       await desktop.keyboard.press('Backspace'); await expectEdit('delete','drat',3);
       await desktop.keyboard.press('End'); await expectEdit('end','drat');
@@ -268,6 +292,24 @@ try {
       await clickEditor(phone); await phone.keyboard.press('Meta+ArrowDown'); await phone.keyboard.type('!');
       report.finalDraft=body+'你!';
       await expectEdit('successor',report.finalDraft);
+      const phoneSize=await layout(phone);
+      await corners(phone,'phone-owner',phoneSize);
+      await desktop.setViewportSize({width:1430,height:875});
+      await desktop.locator('chiso-browser-view').evaluate((el,g)=>el.socket.send(JSON.stringify(
+        {type:'resize',generation:g,width:601,height:441})),displaced);
+      await delay(800);
+      const latest=report.inputEvents.filter(e=>e.type==='layout').sort((a,b)=>b.seq-a.seq)[0];
+      assert.deepEqual([latest.w,latest.h],[phoneSize.w,phoneSize.h]);
+      report.passive=await desktop.locator('chiso-browser-view').evaluate(el=>{
+        const c=el.renderRoot.querySelector('canvas'), r=c.getBoundingClientRect();
+        const scale=Math.min(r.width/c.width,r.height/c.height);
+        return {pane:[r.width,r.height],fitted:[c.width*scale,c.height*scale],
+          frame:el.paintedViewport,fitStyle:getComputedStyle(c).objectFit,
+          overflow:document.documentElement.scrollWidth-innerWidth};
+      });
+      assert.equal(report.passive.fitStyle,'contain'); assert.equal(report.passive.overflow,0);
+      assert.deepEqual(report.passive.frame,{cssWidth:phoneSize.w,cssHeight:phoneSize.h});
+      await desktop.screenshot({path:path.join(out,'passive-desktop.png')});
       await ime.send('Input.insertText',{text:'late'}); await ime.detach();
       const lateCommit=()=>desktop.locator('chiso-browser-view').evaluate((el,g)=>
         el.socket.send(JSON.stringify({type:'commit',text:'late',generation:g})),displaced);
@@ -275,7 +317,8 @@ try {
       await control(desktop,'Take control'); await toolbar(phone,'Viewer 1','Take control');
       await lateCommit(); await delay(250); await expectEdit('stale after reacquisition',report.finalDraft);
       const first=await generation(desktop);
-      const scroll=await viewerPoint(desktop,target.scroll);
+      const desktopTarget=await layout(desktop);
+      const scroll=await viewerPoint(desktop,desktopTarget.scroll);
       await desktop.mouse.move(scroll.x,scroll.y);
       await desktop.mouse.wheel(0,96);
       report.wheel=await waitEvent(0,e=>e.type==='wheel');
@@ -289,25 +332,26 @@ try {
       assert.equal(report.focusAfterKey.value,'ab');
       await expectEdit('local key',report.finalDraft);
       await desktop.screenshot({path:path.join(out,'desktop.png')});
-      const button=await viewerPoint(desktop,fraction);
+      const button=await viewerPoint(desktop,middle(desktopTarget));
       await desktop.mouse.move(button.x,button.y);
       let seq=nextSeq();
       await desktop.mouse.down();
       const takeoverDown=await waitEvent(seq,e=>e.type==='mousedown' && e.target==='mark');
       await desktop.mouse.move(button.x+8,button.y,{steps:2});
-      report.interruptedDrag=await waitEvent(seq,e=>e.type==='mousemove' && e.target==='mark' && e.x>target.x+3);
+      report.interruptedDrag=await waitEvent(seq,e=>e.type==='mousemove' && e.target==='mark' && e.x>desktopTarget.x+3);
       await control(phone,'Take control');
       const second=await generation(phone);
       report.phoneControl=[await toolbar(desktop,'Viewer 2','Take control'),await toolbar(phone,'Viewer 2','Release')];
       report.takeoverUp=await waitEvent(report.interruptedDrag.seq+1,e=>e.type==='mouseup');
       await desktop.mouse.up();
       await delay(200);
+      const target=await layout(phone);
       seq=nextSeq();
       await lateInput(desktop,first,'up');
       await lateInput(desktop,first);
       await delay(200);
       assert.equal(nextSeq(),seq);
-      let phoneButton=await viewerPoint(phone,fraction);
+      let phoneButton=await viewerPoint(phone,middle(target));
       await phone.mouse.move(phoneButton.x-5,phoneButton.y);
       report.successorMove=await waitEvent(seq,e=>e.type==='mousemove' && e.target==='mark');
       assert.ok(report.successorMove.trusted && report.successorMove.buttons===0,'missing unpressed successor move');
@@ -385,12 +429,9 @@ try {
       await paint('#4468bc');
       await sample(phone,'remaining phone blue',[68,104,188]);
       await phone.screenshot({path:path.join(out,'phone.png')});
-      const {value:mark}=await mcp('evaluate',{id:report.target,script:`
-        const r=document.querySelector('#mark').getBoundingClientRect();
-        return {x:(r.x+r.width/2)/innerWidth,y:(r.y+r.height/2)/innerHeight}`});
-      phoneButton=await viewerPoint(phone,mark);
       await control(phone,'Take control');
       await toolbar(phone,'Viewer 2','Release');
+      phoneButton=await viewerPoint(phone,middle(await layout(phone)));
       const disconnectDown=await pressMark();
       report.pressStarts={takeover:takeoverDown.seq,captureLoss:cancelDown.seq,
         release:releaseDown.seq,disconnect:disconnectDown.seq};

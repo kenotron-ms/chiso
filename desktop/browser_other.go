@@ -41,6 +41,6 @@ func (c *Companion) browserEvaluate(string, string) (string, error) {
 func (c *Companion) browserEvaluatePage(string, string) (string, error) {
 	return "", errors.New("native browser view requires macOS")
 }
-func (c *Companion) browserScreenshot(string) (string, error) {
-	return "", errors.New("native browser view requires macOS")
+func (c *Companion) browserScreenshot(string) (string, float64, float64, error) {
+	return "", 0, 0, errors.New("native browser view requires macOS")
 }

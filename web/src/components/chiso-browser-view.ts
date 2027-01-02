@@ -8,7 +8,7 @@ import '../ui/button.js';
 import { type ChisoUISelect } from '../ui/select.js';
 import '../ui/select.js';
 
-interface ViewTab { canKeyboard?:boolean; canPointer?:boolean; canClick?:boolean; id:string; hostId:string; url:string; title:string }
+interface ViewTab { canResize?:boolean; canKeyboard?:boolean; canPointer?:boolean; canClick?:boolean; id:string; hostId:string; url:string; title:string }
 
 interface FrameViewport { cssWidth:number; cssHeight:number }
 
@@ -178,7 +178,7 @@ export class ChisoBrowserView extends LitElement {
           this.control = next;
           if (changed) {
             this.stopResizing();
-            if (this.hasControl && tab.hostId !== 'local-mac') this.startResizing();
+            if (this.hasControl && this.canResize) this.startResizing();
             this.clearPointer();
             this.composing = false;
           }
@@ -276,12 +276,13 @@ export class ChisoBrowserView extends LitElement {
   };
 
   private get currentTab() { return this.tabs.find(t => t.id === this.selected); }
+  private get canResize() { return this.currentTab?.hostId !== 'local-mac' || this.currentTab.canResize; }
   private get clickOnly() { return this.currentTab?.hostId === 'local-mac' && !this.currentTab.canPointer; }
 
   private framePoint(event:MouseEvent) {
     const canvas = event.currentTarget as HTMLCanvasElement;
     // Wait for a frame from the requested viewport before admitting a gesture.
-    if (!this.paintedViewport || (this.currentTab?.hostId !== 'local-mac' && (this.paintedViewport.cssWidth !== this.requestedWidth || this.paintedViewport.cssHeight !== this.requestedHeight))) return;
+    if (!this.paintedViewport || (this.canResize && (this.paintedViewport.cssWidth !== this.requestedWidth || this.paintedViewport.cssHeight !== this.requestedHeight))) return;
     const box = canvas.getBoundingClientRect();
     const scale = Math.min(box.width / canvas.width, box.height / canvas.height);
     if (!scale) return;
