@@ -288,11 +288,6 @@ func Drive(ctx context.Context, dir string, c Client, resume bool, out io.Writer
 			return ctx.Err()
 		}
 		if len(r.Attempts) == 0 || r.Attempts[len(r.Attempts)-1].State == "completed" {
-			if len(r.Attempts) >= r.Spec.MaxAttempts {
-				r.State = "blocked"
-				r.Detail = "Attempt budget reached"
-				return persist()
-			}
 			kind, task := "plan", "Choose the next useful bounded action."
 			if len(r.Attempts) > 0 {
 				previous := r.Attempts[len(r.Attempts)-1]
@@ -318,6 +313,11 @@ func Drive(ctx context.Context, dir string, c Client, resume bool, out io.Writer
 						return persist()
 					}
 				}
+			}
+			if len(r.Attempts) >= r.Spec.MaxAttempts {
+				r.State = "blocked"
+				r.Detail = "Attempt budget reached"
+				return persist()
 			}
 			commit, err := git(r.Spec.Workspace, "rev-parse", "HEAD")
 			if err != nil {

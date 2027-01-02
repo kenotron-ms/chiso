@@ -71,6 +71,8 @@ The state directory contains the contract, chat IDs, prompts and reported eviden
 Keep it private and outside git. The operating system releases the controller lock
 after a crash. Only one controller can write a run at a time. Attempt limits include
 planning turns and produce an inspectable blocked result when exhausted.
+The limit prevents new dispatches. Verification from the final permitted attempt
+can still complete the run.
 
 A verifier starts in a fresh chat and checks the commit that was current at dispatch.
 It must report a passing observation for every numbered requirement. Changed commits,
