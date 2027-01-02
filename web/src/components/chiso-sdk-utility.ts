@@ -7,7 +7,7 @@ import { goalControl } from '../lib/goal-controls.js';
 import { fileReferenceOpen, type FileReferenceContext, type FileReferenceNavigation } from '../lib/file-reference.js';
 import './chiso-memory.js';
 import './chiso-browser-view.js';
-import { LitElement, html, nothing, type TemplateResult } from 'lit';
+import { LitElement, html, nothing, type PropertyValues, type TemplateResult } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
 import { customElement, property, state } from 'lit/decorators.js';
 import { Activity, ArrowLeft, ArrowUp, AudioLines, BookOpen, Check, ChevronDown, ChevronRight, ChevronsDownUp, CircleDot, Code2, Copy, Download, Ellipsis, ExternalLink, File, FilePlus, FileImage, FileJson, FileText, Folder, FolderOpen, FolderPlus, GitCompare, Globe2, Maximize2, MessageCircleQuestionMark, Minimize2, NotebookPen, PanelRight, Pause, Play, Plus, RefreshCw, RotateCcw, Search, Sparkles, Target, Trash2, Upload, X, type IconNode } from 'lucide';
@@ -782,7 +782,7 @@ export class ChisoSDKUtility extends LitElement {
     void this.updateComplete.then(() => this.layoutBrowser());
   }
   private layoutBrowser() {
-    if (this.activeTab !== 'browser' || !this.isConnected || this.browserRestoring.has(this.currentTab.id)) return;
+    if (!this.viewing || this.activeTab !== 'browser' || !this.isConnected || this.browserRestoring.has(this.currentTab.id)) return;
     const viewport = this.querySelector<HTMLElement>('.native-browser-viewport');
     if (!viewport) return;
     const rect = viewport.getBoundingClientRect();
@@ -2202,7 +2202,7 @@ export class ChisoSDKUtility extends LitElement {
     if (kind === 'page') { this.newPage(page.id); return; }
     this.dispatchEvent(new CustomEvent('sdk-page-prompt', { detail:{pageId:page.id,title:page.title,kind}, bubbles:true, composed:true }));
   }
-  override updated() {
+  override updated(changed: PropertyValues<this>) {
     if (this.goalEditing && this.goalEditSessionId !== this.sessionId) { this.goalEditing = false; this.goalSaveRequested = false; }
     if (this.goalEditing && this.goalSaveRequested && !this.goalControlPending && !this.goalFeedbackError && this.goalText.trim() === this.goalDraft.trim()) {
       this.goalEditing = false;
@@ -2213,7 +2213,9 @@ export class ChisoSDKUtility extends LitElement {
       this.paintAll();
     }
     this.browserObserver?.disconnect();
-    if (this.activeTab === 'browser') {
+    // The closed drawer stays mounted and retains a nonzero layout rectangle.
+    if (this.activeTab === 'browser' && !this.viewing && changed.has('viewing')) this.hideBrowser();
+    if (this.activeTab === 'browser' && this.viewing) {
       const viewport = this.querySelector<HTMLElement>('.native-browser-viewport');
       if (viewport) {
         this.browserObserver ??= new ResizeObserver(() => this.layoutBrowser());

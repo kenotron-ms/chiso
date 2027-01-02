@@ -8,6 +8,10 @@ on:
       - desktop/verify-browser-control-mac.py
       - desktop/verify_capture_mac.py
       - desktop/replay/**
+      - desktop/browser_control.go
+      - desktop/browser_darwin.go
+      - internal/server/chat_browser_mac.go
+      - web/src/components/chiso-sdk-utility.ts
 
 permissions:
   contents: read
