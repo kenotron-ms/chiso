@@ -56,5 +56,11 @@ func (c *Companion) replayPresentation(command browserControlCommand) (any, erro
 	if !changed {
 		return nil, errors.New("source must be a covered sibling of the visible selected tab")
 	}
+	c.mu.Lock()
+	source.replayCoveredBy = ""
+	if begin == 1 {
+		source.replayCoveredBy = front.id
+	}
+	c.mu.Unlock()
 	return map[string]bool{"presented": begin == 1}, nil
 }

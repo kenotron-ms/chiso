@@ -230,6 +230,11 @@ try {
   assert.ok(report.focusAfterKey.events.some(e=>e.type==='keydown' && e.trusted && e.key==='b'));
   assert.equal(report.focusAfterReattach.value,'ab');
   assert.equal(report.idleVisibility,'hidden');
+  const {draws,initial,elapsedMs,source} = report.motion;
+  const changes=draws.filter((draw,i)=>draw.value!==(i ? draws[i-1].value : initial));
+  assert.equal(source.visibility,'visible');
+  assert.ok(changes.some(draw=>draw.ms<elapsedMs/2) && changes.some(draw=>draw.ms>=elapsedMs/2),
+    'expected a painted counter change in each half of the observation');
   report.passed=true;
 } catch(error) {
   report.error=String(error);

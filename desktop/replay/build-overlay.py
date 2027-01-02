@@ -42,4 +42,21 @@ insert(desktop.parent / "internal/server/chat_browser_mac.go", '\tfor ctx.Err() 
         }
     }()
 ''')
+
+# The front tab sends its ordinary viewport layout every 800 ms. Keep the
+# verified sibling drawable across those calls while its covering tab is active.
+layout_file = desktop / "browser_darwin.go"
+layout = layout_file.read_text()
+for old, new in [
+    ("type browserTab struct {", "type browserTab struct {\n\treplayCoveredBy string"),
+    ("C.browserShow(tab.view, C.bool(show))", """if !visible || active == "" || tab.replayCoveredBy != active || rect.Width <= 0 || rect.Height <= 0 {
+                C.browserShow(tab.view, C.bool(show))
+            }"""),
+]:
+    assert layout.count(old) == 1
+    layout = layout.replace(old, new)
+instrumented_layout = temp / layout_file.name
+instrumented_layout.write_text(layout)
+replacements[str(layout_file)] = str(instrumented_layout)
+
 print(json.dumps({"Replace": replacements}))
